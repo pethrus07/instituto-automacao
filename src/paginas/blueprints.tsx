@@ -18,7 +18,7 @@ import { Documento } from '../ui/Documento';
 import { Secao, Aviso, Veredito, ROTULO_VEREDITO, EXPLICA_VEREDITO, dataBR } from '../ui/pecas';
 import { ldJson, datasetLd, trilhaLd } from '../ui/jsonld';
 import { CACHE } from '../config';
-import { relogio as medirRelogio, inventarioFontes, listarCorrecoes } from '../db';
+import { transparencia, listarCorrecoes } from '../db';
 import { todas } from '../conteudo';
 import { novaApp, pagina } from './app';
 
@@ -42,11 +42,8 @@ function vereditoRobots(permite: number | null): string {
 }
 
 blueprints.get('/blueprints', async (c) => {
-  const [fontes, correcoes, rel] = await Promise.all([
-    inventarioFontes(c.env.DB),
-    listarCorrecoes(c.env.DB),
-    medirRelogio(c.env.DB),
-  ]);
+  // os totais de tabela inteira ficam guardados por meio dia; a página diz de quando são
+  const [{ fontes, relogio: rel, medidoEm }, correcoes] = await Promise.all([transparencia(c.env), listarCorrecoes(c.env)]);
   const ativas = fontes.filter((f) => f.ativo);
   const recusadas = fontes.filter((f) => f.robots_permite === 0);
   const relogioBR = fontes.filter((f) => f.marca_relogio && f.ativo);
@@ -189,7 +186,7 @@ blueprints.get('/blueprints', async (c) => {
               <strong>primeira menção em fonte brasileira</strong>. Só a primeira menção conta.
             </p>
             <p>
-              Hoje: {rel.acompanhados} assuntos acompanhados, {rel.medidos} com atraso apurado
+              Na medição de {dataBR(new Date(medidoEm).toISOString())}: {rel.acompanhados} assuntos acompanhados, {rel.medidos} com atraso apurado
               {rel.mediana_dias !== null ? ` (mediana de ${rel.mediana_dias} dias)` : ''}, e {rel.sem_mencao}{' '}
               publicados lá fora há mais de 90 dias sem nenhuma menção aqui.
             </p>

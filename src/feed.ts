@@ -7,7 +7,6 @@
  */
 import type { Env } from './config';
 import { autores, caminho, caminhoAutor, pecasDoAutor, porSecao, ROTULO_SECAO, todas, type Peca, type Secao } from './conteudo';
-import { listarAgenda } from './db';
 
 /** XML não perdoa `&` solto — nem em título de notícia alemã. */
 function x(s: string): string {
@@ -71,7 +70,7 @@ ${pecas.map((p) => itemRss(base, p, env)).join('\n')}
 </rss>`;
 }
 
-export async function sitemap(env: Env): Promise<string> {
+export function sitemap(env: Env, eventos: { slug: string | null }[]): string {
   const base = env.SITE_URL;
   const urls: { loc: string; mod?: string | null }[] = [
     { loc: `${base}/` },
@@ -92,7 +91,7 @@ export async function sitemap(env: Env): Promise<string> {
   // só quem já assinou algo tem página que vale indexar
   for (const a of autores()) if (pecasDoAutor(a).length) urls.push({ loc: base + caminhoAutor(a), mod: pecasDoAutor(a)[0]?.data });
   // Só eventos à frente: sitemap com evento passado gasta rastreio à toa.
-  for (const e of await listarAgenda(env.DB, {}, 200)) urls.push({ loc: `${base}/agenda/${e.slug}` });
+  for (const e of eventos) if (e.slug) urls.push({ loc: `${base}/agenda/${e.slug}` });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
