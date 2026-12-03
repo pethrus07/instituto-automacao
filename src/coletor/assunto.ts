@@ -173,8 +173,19 @@ export const PISO_COMUM = 8;
  * base, portanto raríssimo — e entra.
  */
 export function raros(tokens: readonly Token[], df: ReadonlyMap<string, number>, totalAssuntos: number): Token[] {
-  const teto = Math.max(PISO_COMUM, Math.floor(totalAssuntos * FRACAO_COMUM));
+  const teto = tetoComum(totalAssuntos);
   return tokens.filter((t) => (df.get(t.token) ?? 0) <= teto);
+}
+
+/**
+ * Em quantos assuntos um token pode aparecer e ainda ser raro, neste tamanho
+ * de corpus. À parte de `raros()` porque o coletor usa o mesmo número para
+ * PARAR de contar: saber que um token passou do teto basta, e contar as
+ * milhares de ocorrências de "automation" a cada item novo era o que mais lia
+ * linha no banco depois do `COUNT(*)` (medido em 03/12/2026).
+ */
+export function tetoComum(totalAssuntos: number): number {
+  return Math.max(PISO_COMUM, Math.floor(totalAssuntos * FRACAO_COMUM));
 }
 
 /**

@@ -13,7 +13,7 @@
  */
 import type { Env } from './config';
 import { TEMA_SCRIPT_HASH, VERSAO } from './conteudo.gerado';
-import { coletar } from './coletor';
+import { coletar, coletorLigado } from './coletor';
 import { novaApp } from './paginas/app';
 import { estatico } from './paginas/estatico';
 import { capa } from './paginas/capa';
@@ -144,8 +144,16 @@ export default {
    * ⚠️ TODO trabalho assíncrono passa por ctx.waitUntil. Promessa não
    * esperada é CANCELADA quando a resposta sai — e o miniflare local deixa
    * terminar, então esse defeito só aparece em produção.
+   *
+   * A chave `COLETOR = "desligado"` (wrangler.toml) faz o cron voltar daqui,
+   * sem banco e sem rede. Existe porque todo deploy regrava o gatilho do
+   * cron: sem a chave, publicar uma notícia religava a coleta.
    */
   async scheduled(_evento: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (!coletorLigado(env)) {
+      console.log('[coletor] desligado pela chave COLETOR do wrangler.toml; nada foi lido');
+      return;
+    }
     ctx.waitUntil(
       (async () => {
         try {
@@ -153,8 +161,10 @@ export default {
           console.log(
             `[coletor] ${r.fontes} fontes · ${r.novos} novos · ${r.repetidos} repetidos · ` +
               `${r.ignorados} ignorados · ${r.adiados} adiados · ` +
-              `${r.recusados} recusados pelo robots · ${r.erros.length} erros · ${r.ms}ms`,
+              `${r.recusados} recusados pelo robots · ${r.erros.length} erros · ` +
+              `${r.leitura.lidas} linhas lidas em ${r.leitura.consultas} consultas · ${r.ms}ms`,
           );
+          if (r.parou) console.warn(`[coletor] parou: ${r.parou}`);
           for (const e of r.erros) console.warn(`[coletor] ${e.fonte}: ${e.erro}`);
         } catch (e) {
           console.error('[coletor] falhou inteiro:', e);

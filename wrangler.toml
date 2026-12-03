@@ -3,13 +3,41 @@ main = "src/index.tsx"
 compatibility_date = "2026-08-30"
 
 # ---------------------------------------------------------------------------
-# v2, 03/09/2026 — NADA DE IA EM PRODUÇÃO.
+# O Worker faz duas coisas: serve páginas de conteúdo compilado e coleta feeds
+# no cron. Ele não chama modelo de linguagem e não tem chave de API: desde
+# 14/10/2026 a notícia é escrita por uma rotina FORA dele (docs/REDACAO.md),
+# que entrega arquivo em conteudo/**.md; o conteúdo entra no bundle via
+# `npm run compilar`.
 #
-# Saíram deste arquivo: ANTHROPIC_API_KEY, IA_CONTA, IA_SIMULAR,
-# TETO_DIARIO_BRL, USD_BRL, o cron do Giro e o nodejs_compat (só existia
-# para a SDK da Anthropic). O Worker faz duas coisas: serve páginas de
-# conteúdo compilado e coleta feeds no cron. O conteúdo mora em conteudo/**.md
-# e entra no bundle via `npm run compilar`.
+# v2, 03/09/2026: saíram deste arquivo ANTHROPIC_API_KEY, IA_CONTA, IA_SIMULAR,
+# TETO_DIARIO_BRL, USD_BRL, o cron do Giro e o nodejs_compat.
+#
+# ---------------------------------------------------------------------------
+# O CRON E A CHAVE DO COLETOR — leia antes de mexer em qualquer `crons`
+#
+# Cada ambiente declara DUAS coisas, e as duas ficam à vista aqui:
+#
+#   crons   = [...]     o gatilho. TODO `wrangler deploy` regrava o gatilho na
+#                       Cloudflare com o que está escrito aqui. Em 26/11/2026 o
+#                       cron de produção foi zerado pela API (o banco tinha
+#                       derrubado a conta) e qualquer deploy seguinte, até o de
+#                       uma notícia, o religaria sem ninguém decidir.
+#   COLETOR = "..."     a chave. Com "desligado", o cron dispara e volta na
+#                       primeira linha, sem banco e sem rede
+#                       (src/index.tsx › scheduled). Qualquer outro valor colhe.
+#
+# Para LIGAR o coletor num ambiente: COLETOR = "ligado" e deploy.
+# Para DESLIGAR: COLETOR = "desligado" e deploy. Não mexa em `crons` para isso:
+# gatilho sem chave é o que religa sozinho.
+# Para conferir o que está no ar: GET /saude devolve "coletor": "ligado" ou
+# "desligado", e "leitura": quantas linhas o site leu do D1 hoje.
+#
+# TETO_LEITURA_DIA é o teto diário de linhas lidas do D1 por este site
+# (src/hodometro.ts). Passou, o coletor não roda e as páginas servem o que já
+# estava guardado, até virar o dia (UTC). 1 milhão é um quinto do teto grátis
+# da conta (5 milhões por dia), que é dividida com outros sistemas.
+#
+# O passo a passo do dia do deploy está em docs/OTIMIZAR-D1.md.
 # ---------------------------------------------------------------------------
 
 # D1 — só o que vem de fora (evento enviado, e-mail) e o que a máquina colhe
@@ -26,6 +54,8 @@ database_id = "PREENCHER-APOS-CRIAR" # só o dev local usa; o nome é histórico
 
 # O coletor, a cada 15 min. Ele decide sozinho o que está vencido pelo
 # intervalo_min de cada fonte. Não há segundo cron: o Giro é escrito.
+# Este bloco é o do servidor local: o cron só dispara com `--test-scheduled`
+# (npm run dev) e uma visita a /cdn-cgi/handler/scheduled.
 [triggers]
 crons = ["*/15 * * * *"]
 
@@ -45,6 +75,8 @@ fallthrough = true
 [vars]
 SITE_NOME = "Instituto Automação"
 SITE_URL = "http://localhost:8787"
+COLETOR = "ligado"
+TETO_LEITURA_DIA = "1000000"
 
 [observability]
 enabled = true
@@ -73,14 +105,22 @@ workers_dev = true
 SITE_NOME = "Instituto Automação"
 SITE_URL = "https://instituto-automacao-homolog.desbravando-utv.workers.dev"
 HOMOLOG = "1"
+# A homologação NÃO colhe. Ela mora numa conta Cloudflare que hospeda sistema de
+# outro projeto, e o coletor dela lia de 0,6 a 1 milhão de linhas do D1 por dia
+# (medido de 15 a 29/11/2026) para um site que ninguém visita. Para testar o
+# coletor na borda: "ligado" aqui, crons de volta embaixo, deploy:homolog, e
+# desligar de novo ao terminar.
+COLETOR = "desligado"
+TETO_LEITURA_DIA = "200000"
 
 [[env.homolog.d1_databases]]
 binding = "DB"
 database_name = "instituto-homolog"
 database_id = "bf664b9a-46f6-4b7c-b5ae-45b57872d562"
 
+# Sem gatilho: o próximo deploy:homolog apaga o cron que ficou no ar desde 27/09.
 [env.homolog.triggers]
-crons = ["*/15 * * * *"]
+crons = []
 
 [env.homolog.assets]
 directory = "./publico"
@@ -121,12 +161,19 @@ routes = [
 [env.producao.vars]
 SITE_NOME = "Instituto Automação"
 SITE_URL = "https://institutoautomacao.com.br"
+# ⚠️ DESLIGADO de propósito. O coletor de produção está parado desde 26/11/2026
+# e só volta por decisão: aplicar a migração 011, publicar, conferir /saude,
+# e então trocar para "ligado" num commit só disso (docs/OTIMIZAR-D1.md).
+# Com "desligado", publicar notícia ou Giro não religa a coleta.
+COLETOR = "desligado"
+TETO_LEITURA_DIA = "1000000"
 
 [[env.producao.d1_databases]]
 binding = "DB"
 database_name = "instituto"
 database_id = "42042f82-4e01-434f-9ed9-29d5c59f6fcc"
 
+# O gatilho fica declarado: quem decide se ele colhe é a chave COLETOR, acima.
 [env.producao.triggers]
 crons = ["*/15 * * * *"]
 

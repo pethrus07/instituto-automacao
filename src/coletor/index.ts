@@ -2,20 +2,41 @@
  * O coletor.
  *
  * Roda no cron e faz POUCO por invocação: pega as fontes vencidas, busca,
- * dedupica e grava como `coletado`. Não traduz, não classifica, não publica
- * — isso é o pipeline (sprint 2). Separar as duas coisas é o que impede uma
- * fonte lenta de segurar a fila inteira.
+ * dedupica e grava. Não traduz, não classifica, não publica: quem escreve a
+ * notícia é a redação (docs/REDACAO.md), que lê /pauta.json. Separar as duas
+ * coisas é o que impede uma fonte lenta de segurar a fila inteira.
  *
  * ⚠️ Quem chama TEM de envolver em ctx.waitUntil. Promessa não esperada é
  * cancelada quando a resposta sai, e o miniflare local deixa terminar — o
  * defeito só aparece em produção.
+ *
+ * 03/12/2026 — O QUE ELE LÊ DO BANCO TEM TETO. Em 26/11 a conta Cloudflare
+ * caiu por leitura do D1 e o coletor era parte disso: a cada item NOVO ele
+ * contava a tabela `assunto` inteira e todas as ocorrências de cada palavra do
+ * título. Agora:
+ *
+ *   · a chave `COLETOR` (wrangler.toml) desliga tudo sem deploy de código;
+ *   · sem a migração 011 ele não roda (é ela que traz a conta do dia);
+ *   · antes de começar confere a conta do dia e não roda se o site já passou
+ *     do teto (`TETO_LEITURA_DIA`);
+ *   · cada execução tem teto próprio (`TETO_LEITURA_EXECUCAO`): estourou, para
+ *     ali e as fontes que faltaram ficam para a próxima;
+ *   · o total de assuntos é lido uma vez por dia, não uma vez por item;
+ *   · a frequência de cada palavra é contada só até o ponto em que ela deixa
+ *     de ser rara;
+ *   · o feed inteiro é conferido contra a base numa consulta, e só o que é
+ *     novo vira escrita.
+ *
+ * Quanto cada execução leu sai no registro e entra em `consumo_dia`.
  */
-import type { Env } from '../config';
-import { lerFeed } from './feed';
-import { canonicalizar } from './url';
-import { melhorCandidato, nomesDe, podeAncorarOriginal, raros, tokensDe, type Candidato, type Token } from './assunto';
-import { lerRobots } from './robots';
-import { ehIndice, lerIndiceSitemaps, lerSitemapNoticias } from './sitemap';
+import { VALIDADE, type Env } from '../config.ts';
+import { comHodometro, consumoDoDia, registrarConsumo, tetoDoDia, TetoDeLeitura, type Leitura } from '../hodometro.ts';
+import { comInstantaneo } from '../instantaneo.ts';
+import { lerFeed } from './feed.ts';
+import { canonicalizar } from './url.ts';
+import { melhorCandidato, nomesDe, podeAncorarOriginal, raros, tetoComum, tokensDe, type Candidato, type Token } from './assunto.ts';
+import { lerRobots } from './robots.ts';
+import { ehIndice, lerIndiceSitemaps, lerSitemapNoticias } from './sitemap.ts';
 
 /**
  * Identifica o robô com honestidade. Um veículo que se esconde não é veículo.
@@ -36,6 +57,22 @@ const ROBOTS_VALIDADE_MS = 7 * 86_400_000;
 /** Teto por invocação: o Worker tem orçamento de CPU, e o cron volta em 15 min. */
 const FONTES_POR_TICK = 8;
 const ENTRADAS_POR_FONTE = 25;
+/**
+ * Teto de linhas lidas do D1 por execução. A execução normal, com poucas
+ * novidades, lê algumas centenas; a cheia (8 fontes, 200 entradas, todas
+ * novas) fica bem abaixo daqui com 10 mil itens na base
+ * (scripts/testar-banco.ts mede as duas). Passar daqui é sinal de consulta que
+ * voltou a varrer tabela, e o certo é parar e avisar, não insistir. O que
+ * faltou fica para a execução seguinte: nada se perde.
+ */
+export const TETO_LEITURA_EXECUCAO = 30_000;
+/** Tokens por comando de escrita: 2 parâmetros cada, e o D1 aceita 100 por comando. */
+const TOKENS_POR_COMANDO = 45;
+
+/** A chave do wrangler.toml: só "desligado" desliga. */
+export function coletorLigado(env: Pick<Env, 'COLETOR'>): boolean {
+  return (env.COLETOR ?? '').trim().toLowerCase() !== 'desligado';
+}
 
 export type LinhaFonte = {
   id: string;
@@ -65,6 +102,20 @@ export type RelatorioColeta = {
   recusados: number;
   erros: { fonte: string; erro: string }[];
   ms: number;
+  /** o que esta execução leu e escreveu no D1 */
+  leitura: Leitura;
+  /** por que a execução não rodou ou parou antes do fim; null = foi até o fim */
+  parou: string | null;
+};
+
+/** O que vale para a execução inteira e não deve ser relido a cada item. */
+type Corpus = {
+  /** total de assuntos; null até o primeiro item novo pedir */
+  total: number | null;
+  /** tokens que já se sabe serem comuns: frequência só cresce, então não se pergunta de novo */
+  comuns: Set<string>;
+  /** lança `TetoDeLeitura` se a execução passou do teto. Chamado ENTRE itens, nunca no meio de um. */
+  conferirTeto: () => void;
 };
 
 /** Fontes ativas cujo intervalo venceu. Bloqueada nunca entra. */
@@ -95,9 +146,61 @@ export async function coletar(env: Env, limite = FONTES_POR_TICK): Promise<Relat
   const t0 = Date.now();
   const rel: RelatorioColeta = {
     fontes: 0, novos: 0, repetidos: 0, ignorados: 0, adiados: 0, recusados: 0, erros: [], ms: 0,
+    leitura: { lidas: 0, escritas: 0, consultas: 0 },
+    parou: null,
   };
 
-  const fontes = await fontesVencidas(env.DB, limite);
+  /* A conta do dia vem antes de tudo. Sem a tabela dela (migração 011
+     pendente) o coletor não roda: sem conta não há teto, e foi sem teto que a
+     conta caiu. */
+  const tetoDia = tetoDoDia(env);
+  let jaLidas: number;
+  try {
+    jaLidas = (await consumoDoDia(env.DB)).lidas;
+  } catch (e) {
+    if (!/no such table/i.test(String((e as Error)?.message ?? e))) throw e;
+    rel.parou = 'a migracao 011 nao rodou neste banco (falta a tabela consumo_dia): npm run db:migrar';
+    rel.ms = Date.now() - t0;
+    return rel;
+  }
+  if (jaLidas >= tetoDia) {
+    rel.parou = `teto do dia: o site ja leu ${jaLidas} linhas do D1 hoje (teto ${tetoDia}); volta amanha (UTC)`;
+    rel.ms = Date.now() - t0;
+    return rel;
+  }
+
+  /* O teto é conferido ENTRE um item e outro (`conferirTeto`): parar no meio
+     de um item o deixaria gravado sem assunto, e na execução seguinte ele já
+     seria "repetido" e ficaria órfão para sempre. O hodômetro leva o dobro
+     como último recurso, para o caso de um item só sair do controle. */
+  const teto = Math.min(TETO_LEITURA_EXECUCAO, tetoDia - jaLidas);
+  const medido = comHodometro(env.DB, { teto: teto * 2 });
+  const db = medido.db;
+  rel.leitura = medido.leitura;
+  const corpus: Corpus = {
+    total: null,
+    comuns: new Set(),
+    conferirTeto: () => {
+      if (medido.leitura.lidas >= teto) throw new TetoDeLeitura(medido.leitura.lidas, teto);
+    },
+  };
+
+  try {
+    await colherFontes(db, limite, rel, corpus);
+  } catch (e) {
+    if (!(e instanceof TetoDeLeitura)) throw e;
+    rel.parou = `teto da execucao: ${e.lidas} linhas lidas (teto ${e.teto}); o que faltou fica para a proxima`;
+  } finally {
+    // direto no banco, fora do hodômetro: a conta tem de fechar mesmo quando o teto estourou
+    await registrarConsumo(env.DB, 'coletor', medido.leitura).catch((e) => console.error('[coletor] nao gravou a conta do dia:', e));
+  }
+
+  rel.ms = Date.now() - t0;
+  return rel;
+}
+
+async function colherFontes(db: D1Database, limite: number, rel: RelatorioColeta, corpus: Corpus): Promise<void> {
+  const fontes = await fontesVencidas(db, limite);
 
   /**
    * No máximo uma fonte por host a cada tick.
@@ -111,6 +214,7 @@ export async function coletar(env: Env, limite = FONTES_POR_TICK): Promise<Relat
   const hostsDoTick = new Set<string>();
 
   for (const f of fontes) {
+    corpus.conferirTeto();
     let host = '';
     try {
       host = new URL(f.url_feed!).hostname;
@@ -141,7 +245,7 @@ export async function coletar(env: Env, limite = FONTES_POR_TICK): Promise<Relat
       // consentimento a inferir.
       f.robots_permite = rb.permite === true ? 1 : 0;
       f.robots_atraso = rb.atraso;
-      await env.DB.prepare(
+      await db.prepare(
         `UPDATE fonte SET robots_permite = ?2, robots_atraso = ?3, robots_motivo = ?4,
                 robots_conferido = datetime('now') WHERE id = ?1`,
       )
@@ -215,13 +319,32 @@ export async function coletar(env: Env, limite = FONTES_POR_TICK): Promise<Relat
         throw new Error(eSitemap ? 'sitemap sem notícia legível' : 'feed sem entradas legíveis');
       }
 
+      /* O feed inteiro contra a base, numa consulta: quase tudo o que um
+         feed traz já foi colhido na hora anterior. Antes eram 25 tentativas
+         de escrita por fonte para descobrir isso uma a uma. */
+      const candidatas: { entrada: (typeof entradas)[number]; canonica: string }[] = [];
+      const vistas = new Set<string>();
       for (const e of entradas) {
         const canonica = canonicalizar(e.link, f.url_site);
         if (!canonica) {
           rel.ignorados++;
           continue;
         }
-        const gravou = await gravar(env.DB, f, e, canonica);
+        if (vistas.has(canonica)) {
+          rel.repetidos++; // o mesmo endereço duas vezes no mesmo feed
+          continue;
+        }
+        vistas.add(canonica);
+        candidatas.push({ entrada: e, canonica });
+      }
+      const jaColhidas = await urlsJaColhidas(db, candidatas.map((c) => c.canonica));
+      for (const c of candidatas) {
+        if (jaColhidas.has(c.canonica)) {
+          rel.repetidos++;
+          continue;
+        }
+        corpus.conferirTeto();
+        const gravou = await gravar(db, f, c.entrada, c.canonica, corpus);
         if (gravou) rel.novos++;
         else rel.repetidos++;
       }
@@ -236,27 +359,37 @@ export async function coletar(env: Env, limite = FONTES_POR_TICK): Promise<Relat
       const pedido = f.robots_atraso ? Math.ceil(f.robots_atraso / 60) : 0;
       const intervalo = Math.max(f.intervalo_min, pedido);
 
-      await env.DB.prepare(
+      await db.prepare(
         `UPDATE fonte SET ultima_coleta = datetime('now'), ultimo_erro = NULL,
                 intervalo_min = ?2 WHERE id = ?1`,
       )
         .bind(f.id, intervalo)
         .run();
     } catch (erro) {
+      // o teto não é erro DESTA fonte: para a execução inteira
+      if (erro instanceof TetoDeLeitura) throw erro;
       const msg = erro instanceof Error ? erro.message : String(erro);
       rel.erros.push({ fonte: f.nome, erro: msg });
       // marca a coleta mesmo com erro: senão a fonte quebrada é tentada
       // a cada tick e come o orçamento das que funcionam
-      await env.DB.prepare(
+      await db.prepare(
         `UPDATE fonte SET ultima_coleta = datetime('now'), ultimo_erro = ?2 WHERE id = ?1`,
       )
         .bind(f.id, msg.slice(0, 500))
         .run();
     }
   }
+}
 
-  rel.ms = Date.now() - t0;
-  return rel;
+/** Das URLs canônicas de um feed, quais a base já tem. Uma consulta, pelo índice único. */
+async function urlsJaColhidas(db: D1Database, canonicas: string[]): Promise<Set<string>> {
+  if (canonicas.length === 0) return new Set();
+  const lugares = canonicas.map((_, i) => `?${i + 1}`).join(',');
+  const { results } = await db
+    .prepare(`SELECT url_canonica FROM item WHERE url_canonica IN (${lugares})`)
+    .bind(...canonicas)
+    .all<{ url_canonica: string }>();
+  return new Set((results ?? []).map((r) => r.url_canonica));
 }
 
 /**
@@ -275,6 +408,7 @@ async function gravar(
   f: LinhaFonte,
   e: { titulo: string; link: string; publicado: string | null; resumo: string | null },
   canonica: string,
+  corpus: Corpus,
 ): Promise<boolean> {
   const publicado = e.publicado ?? new Date().toISOString();
   const id = `i-${await digest(canonica)}`;
@@ -289,7 +423,7 @@ async function gravar(
     .run();
 
   const inseriu = (r.meta?.changes ?? 0) > 0;
-  if (inseriu) await ligarAssunto(db, id, e.titulo, publicado, f);
+  if (inseriu) await ligarAssunto(db, id, e.titulo, publicado, f, corpus);
   return inseriu;
 }
 
@@ -306,21 +440,49 @@ async function ligarAssunto(
   titulo: string,
   publicado: string,
   f: LinhaFonte,
+  corpus: Corpus,
 ): Promise<void> {
   const tokens = tokensDe(titulo);
   if (tokens.length === 0) return;
 
   /* 1 · quão raro é cada token DESTE título, medido na base inteira.
      A raridade é do corpus, não de uma lista: é ela que faz "siemens" pesar
-     e "automation" não, e que se reajusta sozinha conforme a pauta muda. */
+     e "automation" não, e que se reajusta sozinha conforme a pauta muda.
+
+     O total de assuntos vem do instantâneo (um COUNT por dia) e anda na
+     memória durante a execução. Ele só serve para fixar o teto do que é raro
+     (0,5% do corpus): errar por algumas dezenas em oito mil não muda o teto.
+
+     A contagem de cada token PARA em teto + 1: passou disso é comum, e o
+     quanto passou não importa para ninguém. Os tokens raros, que são os que
+     pontuam, continuam com a contagem exata. */
   const nomes = nomesDe(tokens);
-  const total = (await db.prepare(`SELECT COUNT(*) n FROM assunto`).first<{ n: number }>())?.n ?? 0;
-  const lugares = nomes.map((_, i) => `?${i + 1}`).join(',');
-  const { results: linhasDf } = await db
-    .prepare(`SELECT token, COUNT(*) n FROM assunto_token WHERE token IN (${lugares}) GROUP BY token`)
-    .bind(...nomes)
-    .all<{ token: string; n: number }>();
-  const df = new Map<string, number>((linhasDf ?? []).map((r) => [r.token, r.n]));
+  corpus.total ??= (
+    await comInstantaneo(
+      { DB: db },
+      'total-assuntos',
+      VALIDADE.totalAssuntos,
+      async (d) => (await d.prepare(`SELECT COUNT(*) n FROM assunto`).first<{ n: number }>())?.n ?? 0,
+      { semConta: true },
+    )
+  ).valor;
+  const total = corpus.total;
+  const corte = tetoComum(total) + 1;
+  // um lote, uma ida ao banco (o D1 não aceita UNION de mais de cinco consultas),
+  // e só dos tokens que esta execução ainda não viu passar do teto
+  const aContar = nomes.filter((nome) => !corpus.comuns.has(nome));
+  const contagens = aContar.length
+    ? await db.batch<{ n: number }>(
+        aContar.map((nome) => db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM assunto_token WHERE token = ?1 LIMIT ?2)`).bind(nome, corte)),
+      )
+    : [];
+  const df = new Map<string, number>();
+  for (const nome of nomes) if (corpus.comuns.has(nome)) df.set(nome, corte);
+  aContar.forEach((nome, i) => {
+    const n = contagens[i]?.results?.[0]?.n ?? 0;
+    if (n > 0) df.set(nome, n);
+    if (n >= corte) corpus.comuns.add(nome);
+  });
 
   const tokensRaros = raros(tokens, df, total);
 
@@ -363,29 +525,32 @@ async function ligarAssunto(
      podeAncorarOriginal(), em assunto.ts. */
   const ancora = podeAncorarOriginal(f.tipo);
 
-  /* 3a · assunto novo */
+  /* 3a · assunto novo. As três escritas vão num lote só, que o D1 trata como
+     transação: item nunca fica apontando para assunto que não foi gravado. */
   if (!escolhido) {
     const id = `a-${await digest(itemId)}`;
-    await db
-      .prepare(
-        `INSERT OR IGNORE INTO assunto
-           (id, rotulo, chave, nucleo, publicado_original, fonte_original,
-            primeira_mencao_br, fonte_br, qtd_itens)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)`,
-      )
-      .bind(
-        id,
-        titulo.slice(0, 300),
-        nomes.join('-').slice(0, 200),
-        f.nucleo ?? 'industria',
-        !ehBR && ancora ? publicado : null,
-        !ehBR && ancora ? f.id : null,
-        ehBR ? publicado : null,
-        ehBR ? f.id : null,
-      )
-      .run();
-    await db.prepare(`UPDATE item SET assunto_id = ?1 WHERE id = ?2`).bind(id, itemId).run();
-    await gravarTokens(db, id, tokens);
+    await db.batch([
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO assunto
+             (id, rotulo, chave, nucleo, publicado_original, fonte_original,
+              primeira_mencao_br, fonte_br, qtd_itens)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)`,
+        )
+        .bind(
+          id,
+          titulo.slice(0, 300),
+          nomes.join('-').slice(0, 200),
+          f.nucleo ?? 'industria',
+          !ehBR && ancora ? publicado : null,
+          !ehBR && ancora ? f.id : null,
+          ehBR ? publicado : null,
+          ehBR ? f.id : null,
+        ),
+      db.prepare(`UPDATE item SET assunto_id = ?1 WHERE id = ?2`).bind(id, itemId),
+      ...comandosDeTokens(db, id, tokens),
+    ]);
+    corpus.total = total + 1;
     return;
   }
 
@@ -397,49 +562,54 @@ async function ligarAssunto(
     .first<{ publicado_original: string | null; primeira_mencao_br: string | null }>();
   if (!existente) return;
 
-  await db.prepare(`UPDATE item SET assunto_id = ?1 WHERE id = ?2`).bind(alvo, itemId).run();
-  await db.prepare(`UPDATE assunto SET qtd_itens = qtd_itens + 1 WHERE id = ?1`).bind(alvo).run();
-
-  /* O assunto herda só os tokens RAROS de quem entra. Herdar todos faria o
-     assunto virar ímã: quanto mais itens, mais vocabulário comum, e mais
-     coisa não relacionada passaria a casar com ele. */
-  await gravarTokens(db, alvo, tokensRaros);
+  const comandos = [
+    db.prepare(`UPDATE item SET assunto_id = ?1 WHERE id = ?2`).bind(alvo, itemId),
+    db.prepare(`UPDATE assunto SET qtd_itens = qtd_itens + 1 WHERE id = ?1`).bind(alvo),
+    /* O assunto herda só os tokens RAROS de quem entra. Herdar todos faria o
+       assunto virar ímã: quanto mais itens, mais vocabulário comum, e mais
+       coisa não relacionada passaria a casar com ele. */
+    ...comandosDeTokens(db, alvo, tokensRaros),
+  ];
 
   // primeira menção lá fora, se esta for anterior à que estava registrada
   if (!ehBR && ancora && (!existente.publicado_original || publicado < existente.publicado_original)) {
-    await db
-      .prepare(`UPDATE assunto SET publicado_original = ?2, fonte_original = ?3 WHERE id = ?1`)
-      .bind(alvo, publicado, f.id)
-      .run();
+    comandos.push(db.prepare(`UPDATE assunto SET publicado_original = ?2, fonte_original = ?3 WHERE id = ?1`).bind(alvo, publicado, f.id));
   }
 
   // primeira menção brasileira — só a PRIMEIRA conta
   if (ehBR && !existente.primeira_mencao_br) {
-    await db
-      .prepare(
-        `UPDATE assunto
-            SET primeira_mencao_br = ?2,
-                fonte_br = ?3,
-                atraso_br_dias = CAST(julianday(?2) - julianday(publicado_original) AS INTEGER),
-                atraso_apurado_em = datetime('now')
-          WHERE id = ?1 AND publicado_original IS NOT NULL`,
-      )
-      .bind(alvo, publicado, f.id)
-      .run();
+    comandos.push(
+      db
+        .prepare(
+          `UPDATE assunto
+              SET primeira_mencao_br = ?2,
+                  fonte_br = ?3,
+                  atraso_br_dias = CAST(julianday(?2) - julianday(publicado_original) AS INTEGER),
+                  atraso_apurado_em = datetime('now')
+            WHERE id = ?1 AND publicado_original IS NOT NULL`,
+        )
+        .bind(alvo, publicado, f.id),
+    );
   }
+  await db.batch(comandos);
 }
 
-/** O índice invertido: é ele que faz o próximo item achar este assunto. */
-async function gravarTokens(db: D1Database, assuntoId: string, tokens: readonly Token[]): Promise<void> {
-  if (tokens.length === 0) return;
-  const valores = tokens.map((_, i) => `(?${i * 2 + 1}, ?${i * 2 + 2}, ?${tokens.length * 2 + 1})`).join(',');
-  const ligacoes: unknown[] = [];
-  for (const t of tokens) ligacoes.push(t.token, t.forte ? 1 : 0);
-  ligacoes.push(assuntoId);
-  await db
-    .prepare(`INSERT OR IGNORE INTO assunto_token (token, forte, assunto_id) VALUES ${valores}`)
-    .bind(...ligacoes)
-    .run();
+/**
+ * O índice invertido: é ele que faz o próximo item achar este assunto.
+ * Devolve os comandos (para entrarem no lote de quem chama), em pedaços que
+ * cabem no limite de parâmetros do D1: título comprido passava de 100.
+ */
+function comandosDeTokens(db: D1Database, assuntoId: string, tokens: readonly Token[]): D1PreparedStatement[] {
+  const comandos: D1PreparedStatement[] = [];
+  for (let i = 0; i < tokens.length; i += TOKENS_POR_COMANDO) {
+    const pedaco = tokens.slice(i, i + TOKENS_POR_COMANDO);
+    const valores = pedaco.map((_, k) => `(?${k * 2 + 1}, ?${k * 2 + 2}, ?${pedaco.length * 2 + 1})`).join(',');
+    const ligacoes: unknown[] = [];
+    for (const t of pedaco) ligacoes.push(t.token, t.forte ? 1 : 0);
+    ligacoes.push(assuntoId);
+    comandos.push(db.prepare(`INSERT OR IGNORE INTO assunto_token (token, forte, assunto_id) VALUES ${valores}`).bind(...ligacoes));
+  }
+  return comandos;
 }
 
 /** id estável e curto a partir da URL canônica — mesma URL, mesmo id, sempre. */
