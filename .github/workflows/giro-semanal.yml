@@ -95,6 +95,13 @@ jobs:
         if: failure()
         run: tail -n 120 /tmp/dev.log || true
 
+      - name: O coletor sobe ligado ou desligado?
+        run: |
+          # Todo deploy regrava o gatilho do cron. Quem decide se ele colhe é a
+          # chave COLETOR do wrangler.toml; este passo só a deixa escrita no registro.
+          chave=$(awk '/^\[env\.producao\.vars\]/{dentro=1} dentro && /^COLETOR/{print; exit}' wrangler.toml)
+          echo "::notice::Produção neste deploy: ${chave:-COLETOR não declarado (vale ligado)}"
+
       - name: Publicar
         if: ${{ !inputs.ensaio }}
         run: npm run deploy
