@@ -13,6 +13,13 @@
 -- em vez deste arquivo — ele começa com DROP TABLE, e item colhido não volta.
 -- =========================================================================
 
+-- As tabelas das migrações (007, 011 e a anotação delas) saem primeiro:
+-- `assunto_token` aponta para `assunto`, e sem isto o `db:zero` num banco
+-- local que já tinha dado parava em "FOREIGN KEY constraint failed".
+DROP TABLE IF EXISTS assunto_token;
+DROP TABLE IF EXISTS instantaneo;
+DROP TABLE IF EXISTS consumo_dia;
+DROP TABLE IF EXISTS _migracao;
 DROP TABLE IF EXISTS submissao_arquivo;
 DROP TABLE IF EXISTS submissao;
 DROP TABLE IF EXISTS contato;

@@ -128,7 +128,8 @@ const WRANGLER = join(RAIZ, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 function sql(comando) {
   const saida = execFileSync(
     process.execPath,
-    [WRANGLER, 'd1', 'execute', 'instituto', '--local', '--json', '--command', comando],
+    // QA_PERSIST: a pasta do banco, quando o servidor subiu com `wrangler dev --persist-to <pasta>`
+    [WRANGLER, 'd1', 'execute', 'instituto', '--local', ...(process.env.QA_PERSIST ? ['--persist-to', process.env.QA_PERSIST] : []), '--json', '--command', comando],
     { cwd: RAIZ, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
   );
   const i = saida.indexOf('[');
@@ -261,7 +262,10 @@ const tabelas = sql(`SELECT name FROM sqlite_master WHERE type='table' AND name 
    vai ao ar sem `npm run submissoes` escrever o arquivo no git. */
 /* `_migracao` entrou em 01/11/2026 (scripts/migrar): anota que migração já foi
    aplicada em cada banco. É controle, não conteúdo. */
-const esperadas = ['_migracao', 'assinante', 'assunto', 'assunto_token', 'contato', 'correcao', 'evento', 'fonte', 'glossario', 'item', 'submissao', 'submissao_arquivo'];
+/* `instantaneo` e `consumo_dia` entraram em 03/12/2026 (migração 011): o
+   resultado guardado das consultas caras das páginas e a conta de linhas lidas
+   do dia. Controle de custo, não conteúdo; ver docs/OTIMIZAR-D1.md. */
+const esperadas = ['_migracao', 'assinante', 'assunto', 'assunto_token', 'consumo_dia', 'contato', 'correcao', 'evento', 'fonte', 'glossario', 'instantaneo', 'item', 'submissao', 'submissao_arquivo'];
 checar('B', `as ${esperadas.length} tabelas da v2, e só elas`, JSON.stringify(tabelas) === JSON.stringify(esperadas), tabelas.join(', '));
 for (const morta of ['obra', 'giro', 'custo_dia']) checar('B', `a tabela ${morta} não existe mais`, !tabelas.includes(morta));
 
