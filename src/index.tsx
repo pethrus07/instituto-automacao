@@ -65,6 +65,8 @@ app.use('*', async (c, next) => {
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   h.set('X-Frame-Options', 'DENY');
   h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  // só onde o site é https de verdade; sem includeSubDomains, porque o domínio tem outros donos de subdomínio possíveis
+  if (c.env.SITE_URL.startsWith('https://')) h.set('Strict-Transport-Security', 'max-age=15552000');
   if ((h.get('Content-Type') ?? '').includes('text/html')) h.set('Content-Security-Policy', CSP);
   // página que saiu sem um bloco do banco não fica guardada em lugar nenhum
   if (h.has(CABECALHO_DEGRADADA)) h.set('Cache-Control', 'no-store');
@@ -74,12 +76,16 @@ app.use('*', async (c, next) => {
 
 /* ------------------------------------------------------------ um endereço só
  * www.institutoautomacao.com.br responde (está nas rotas), mas o endereço do
- * site é um: sem www. 301 para lá, com o caminho — link que alguém guardou
- * com www continua valendo, e a busca não vê duas cópias do site. */
+ * site é um: sem www e com https. 301 para lá, com o caminho — link que alguém
+ * guardou com www continua valendo, e a busca não vê duas cópias do site.
+ * O http respondia 200 sem ir para https (medido em 29/11/2026); só vale onde
+ * o site é https, para o servidor local continuar em http. */
 app.use('*', async (c, next) => {
   const u = new URL(c.req.url);
-  if (u.hostname.startsWith('www.')) {
-    u.hostname = u.hostname.slice(4);
+  const paraHttps = u.protocol === 'http:' && c.env.SITE_URL.startsWith('https://');
+  if (u.hostname.startsWith('www.') || paraHttps) {
+    if (u.hostname.startsWith('www.')) u.hostname = u.hostname.slice(4);
+    if (paraHttps) u.protocol = 'https:';
     return c.redirect(u.toString(), 301);
   }
   await next();
