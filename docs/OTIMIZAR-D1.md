@@ -1,7 +1,7 @@
 # A otimizar no D1 — medido em 26/11/2026
 
 > **A redação automática está PARADA até isto ser feito.** A tarefa do Windows
-> `Instituto Automacao - Redacao do dia` (07:30 e 15:30) foi desligada em
+> `Instituto Automacao - Redacao do dia` (uma vez por dia, 15:30) foi desligada em
 > 26/11/2026. Para religar: `Enable-ScheduledTask -TaskName 'Instituto Automacao - Redacao do dia'`.
 
 ## O que aconteceu
@@ -83,3 +83,69 @@ Depois de aplicar o índice e **medir** que a leitura diária do instituto caiu
 para a casa dos milhares. O acompanhamento diário do gasto da conta está em
 `~/Projetos/manutencao-xps/cloudflare-gasto.mjs`, e ele imprime quem mais lê no
 D1 e qual foi o pior dia do mês.
+
+## O conserto, medido (03/12/2026)
+
+Branch `melhorias/2026-12`: migração `011-leitura-barata.sql` (índices, tabela
+`instantaneo` e `consumo_dia`), consultas com limite de data em `src/db.ts`,
+resultado guardado em `src/instantaneo.ts`, teto de leitura em
+`src/hodometro.ts`, coletor em lote em `src/coletor/index.ts` e cache da borda
+que não fura com parâmetro (`src/cache.ts`).
+
+Medido no mesmo banco de teste (10.000 itens, 8.446 assuntos, 71.144 tokens,
+29 fontes ativas; `scripts/banco-de-teste.ts`), linhas lidas por execução. O
+"depois" é conferido a cada `npm run test:banco`, que falha se passar do teto.
+
+| Consulta | Antes | Depois |
+|---|---|---|
+| inventário de fontes (`/blueprints`) | 410.082 | 10.180 |
+| relógio (`/blueprints`) | 27.994 | 19.549 |
+| "Lá fora, hoje" (capa), coletor andando | 105 | 88 |
+| "Lá fora, hoje" (capa), coletor parado há 4 dias | 20.000 | 1 |
+| assuntos da semana sem menção (capa) | 9.096 | 686 |
+| capa inteira, primeira visita | 9.217 a 28.752 | 796 |
+| capa, visita seguinte (instantâneo) | recalcula | 2 |
+| `/blueprints`, visita seguinte | 438.076 (recalcula) | 2 |
+| pauta do dia (`/pauta.json`) | 15.950 | 2.142 (1 no pedido seguinte) |
+| coletor, por item novo | 23.145 | 76 |
+| coletor, execução sem novidade | 561.402 em 366 consultas | 445 em 17 consultas |
+
+Além disso: teto por dia (`TETO_LEITURA_DIA`, 1 milhão em produção). Passou, o
+coletor não roda e as páginas servem o que já têm guardado até virar o dia
+(UTC). `GET /saude` mostra `leitura` (linhas do dia contra o teto) e
+`coletor` (ligado ou desligado), e o vigia acusa a partir de 80%.
+
+Código novo publicado ANTES da migração não cai: o coletor não roda e diz que
+falta a 011, e as páginas calculam direto (conferido em `test:banco`).
+
+## O dia do deploy, na ordem
+
+Tudo em produção é com o OK do Pedro. O cron NÃO volta sozinho: em
+`wrangler.toml` a produção sobe com `COLETOR = "desligado"`, e o Giro de
+segunda ou qualquer notícia publicada mantém isso.
+
+1. Ter a cópia do banco de domingo em mãos (fluxo `copia-do-banco.yml`).
+2. Migração, da pasta do projeto, com o acesso por token
+   (`cf.ps1 usar pessoal`), nunca `wrangler login`:
+   - `npm run db:migrar:remoto -- --base` (cria `_migracao` e marca da 001 à
+     010, que o banco já tem; a 011 fica pendente de propósito);
+   - `npm run db:migrar:remoto -- --simular` (tem de listar só a 011);
+   - `npm run db:migrar:remoto` (aplica a 011: só cria índice e tabela).
+3. Conferir o índice: `EXPLAIN QUERY PLAN` do inventário de fontes tem de
+   mostrar `idx_item_fonte`, e uma visita a `/blueprints` tem de ler na casa
+   de 10 mil linhas, não 400 mil.
+4. Publicar o código (merge no `main` = Publicar). O registro do fluxo diz
+   "Produção neste deploy: COLETOR = "desligado"".
+5. Conferir `GET /saude`: `ok: true`, `coletor: "desligado"`, `leitura` com
+   poucas linhas. Rodar `npm run qa -- https://institutoautomacao.com.br`.
+6. Um dia depois, ler o consumo do D1 do dia (painel da Cloudflare ou
+   `cloudflare-gasto.mjs`). Meta: abaixo de 300 mil linhas.
+7. Religar o coletor: num commit só disso, `COLETOR = "ligado"` em
+   `[env.producao.vars]` e publicar. Conferir `/saude` (`coletor: "ligado"`
+   e coleta de há menos de 1 h) e o consumo do dia seguinte.
+8. Religar a redação (`Enable-ScheduledTask`, acima) só depois do passo 7
+   medido.
+
+Homologação: o `wrangler.toml` já declara `crons = []` e
+`COLETOR = "desligado"` para ela; o cron velho só sai da Cloudflare no próximo
+`npm run deploy:homolog` (conta ryzecode08, com `cf.ps1 usar ryze`).

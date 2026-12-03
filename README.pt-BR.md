@@ -50,7 +50,8 @@ Banco local que já tem dado: `npm run db:migrar` em vez de recriar (`schema.sql
 ## Testes
 
 ```bash
-npm test              # as 7 suítes de unidade; não tocam em produção
+npm test              # as 9 suítes de unidade; não tocam em produção
+npm run test:banco    # linhas lidas por consulta e travas do coletor, num D1 de teste
 npm run tipos         # tsc --noEmit
 npm run qa            # QA por medição contra o site local rodando (sai 1 se falhar)
 npm run revisao       # Playwright: CLS, axe, alvos de toque, links, screenshots

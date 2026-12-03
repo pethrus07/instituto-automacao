@@ -31,7 +31,8 @@ npm run dev           # compila e sobe em http://localhost:8787
 
 - Banco do zero completo (schema + sementes + migrações 007/008): `npm run db:zero` — é o que o CI usa.
 - Banco que já tem dado: `npm run db:migrar` (aplica só as migrações pendentes, anotadas na tabela `_migracao`), nunca `db:local`. Banco criado antes do script: rode `npm run db:migrar -- --base` uma vez. Remoto: `db:migrar:homolog` / `db:migrar:remoto`, sempre com `-- --simular` antes.
-- `npm test` — as 7 suítes de unidade (obra, pautas, feed, robots, giro, assunto, redação); não toca em produção.
+- `npm test` — as 9 suítes de unidade (obra, pautas, feed, robots, giro, assunto, redação, cache, busca); não toca em produção.
+- `npm run test:banco` — linhas lidas por consulta, instantâneo e travas do coletor num D1 de teste com 10 mil itens (miniflare); falha se uma consulta passar do teto.
 - `npm run tipos` — `tsc --noEmit` nas duas configurações.
 - `npm run qa` — QA por medição contra o site rodando (`npm run dev` em outra aba); sai 1 se
   falhar. `npm run qa -- 8788` = outra porta; `npm run qa -- https://…` = site publicado.
@@ -54,7 +55,11 @@ fica para trás e devolve semana zerada sem parecer defeito.
   `pauta-semanal.yml` sábado 09:00 · `copia-do-banco.yml` domingo 03:00 · `vigia.yml` de hora em
   hora. Giro e Publicar dividem a fila `concurrency: producao`.
 - O site anda sozinho desde 11/10 com o segredo `CLOUDFLARE_API_TOKEN` no GitHub (HISTORICO §2k).
-- O cron do Worker roda a cada 15 min em homolog e produção (`wrangler.toml`).
+- `testes.yml` roda compilar, tipos, testes, `test:banco` e QA em pull request e em push de ramo; não publica.
+- Cron do Worker: o gatilho `*/15` está declarado na produção e TODO deploy o regrava. Quem decide se colhe é a
+  chave `COLETOR` em `[env.producao.vars]` (hoje `"desligado"`, desde o incidente do D1 de 26/11). A homologação
+  não tem gatilho. Ligar/desligar: trocar a chave e publicar; nunca mexer em `crons` para isso. Passo a passo do
+  deploy da migração 011 e do religamento: `docs/OTIMIZAR-D1.md`.
 
 ## Convenções e armadilhas do repo (ARQUITETURA §18, §20 e README)
 

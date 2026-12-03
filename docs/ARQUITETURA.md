@@ -329,6 +329,16 @@ O relatório do tick vai para o log do Worker. Postura registrada em `robots.ts`
 Blueprints: nada de trocar user-agent, proxy ou navegador disfarçado. Fonte que bloqueia robô
 não entra, e isso aparece no inventário.
 
+**A chave e o teto (03/12/2026).** Todo `wrangler deploy` regrava o gatilho do cron com o
+que está no `wrangler.toml`, então ligar e desligar o coletor NÃO se faz mexendo em `crons`:
+cada ambiente tem a variável `COLETOR`, e com `"desligado"` o `scheduled()` volta na primeira
+linha, sem banco e sem rede. Hoje a produção sobe desligada (desde o incidente de 26/11) e a
+homologação não tem gatilho nem chave ligada. Cada execução tem teto de linhas lidas
+(`TETO_LEITURA_EXECUCAO`) e o site inteiro tem teto por dia (`TETO_LEITURA_DIA`,
+`src/hodometro.ts`); a contagem de assuntos sai do laço e é lida uma vez por execução.
+`/saude` devolve `coletor` e `leitura`; o vigia lê os dois. Números e passo a passo do deploy:
+`docs/OTIMIZAR-D1.md`.
+
 **Localmente** o cron não roda sozinho. `npx wrangler dev --test-scheduled` abre a porta
 `/__scheduled` para disparar um tick à mão.
 
