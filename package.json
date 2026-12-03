@@ -20,7 +20,7 @@
     "redacao": "node --experimental-strip-types scripts/redacao.ts",
     "db:criar": "wrangler d1 create instituto",
     "db:local": "wrangler d1 execute instituto --local --file=./schema.sql",
-    "db:zero": "wrangler d1 execute instituto --local --file=./schema.sql && wrangler d1 execute instituto --local --file=./fontes.sql && wrangler d1 execute instituto --local --file=./vozes.sql && wrangler d1 execute instituto --local --file=./seed.sql && wrangler d1 execute instituto --local --file=./migracoes/007-agrupamento-por-token.sql && wrangler d1 execute instituto --local --file=./migracoes/008-papel-da-fonte.sql && wrangler d1 execute instituto --local --file=./migracoes/010-fontes-do-setor.sql && node --experimental-strip-types scripts/migrar.ts --base",
+    "db:zero": "wrangler d1 execute instituto --local --file=./schema.sql && wrangler d1 execute instituto --local --file=./fontes.sql && wrangler d1 execute instituto --local --file=./vozes.sql && wrangler d1 execute instituto --local --file=./seed.sql && wrangler d1 execute instituto --local --file=./migracoes/007-agrupamento-por-token.sql && wrangler d1 execute instituto --local --file=./migracoes/008-papel-da-fonte.sql && wrangler d1 execute instituto --local --file=./migracoes/010-fontes-do-setor.sql && wrangler d1 execute instituto --local --file=./migracoes/011-leitura-barata.sql && node --experimental-strip-types scripts/migrar.ts --base",
     "db:semente": "wrangler d1 execute instituto --local --file=./seed.sql",
     "db:zerar": "wrangler d1 execute instituto --local --command=\"SELECT 'use db:local para recriar'\"",
     "db:remoto": "wrangler d1 execute instituto --remote --env producao --file=./schema.sql",

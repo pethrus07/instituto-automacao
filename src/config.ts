@@ -20,6 +20,15 @@ export type Env = {
   AVISO?: { send(m: unknown): Promise<void> };
   /** de onde sai o aviso: um endereço do domínio, com o Email Routing ligado */
   AVISO_DE?: string;
+  /**
+   * A chave do coletor: "desligado" faz o cron voltar sem tocar no banco nem
+   * na rede. Qualquer outro valor (ou ausente) deixa colher. Fica no
+   * wrangler.toml, por ambiente, porque todo deploy regrava o cron: a chave é
+   * o que impede um deploy de religar a coleta sem ninguém decidir.
+   */
+  COLETOR?: string;
+  /** teto diário de linhas lidas do D1 por este site (src/hodometro.ts); ausente = 1 milhão */
+  TETO_LEITURA_DIA?: string;
 };
 
 /**
@@ -88,6 +97,30 @@ export const CACHE = {
   listagem: 'public, max-age=0, s-maxage=300',
   item: 'public, max-age=0, s-maxage=3600',
   estatico: 'public, max-age=31536000, immutable',
+} as const;
+
+/**
+ * Por quanto tempo vale cada resultado guardado no banco, em segundos
+ * (src/instantaneo.ts). Dentro do prazo a página lê uma linha; vencido, a
+ * consulta roda de novo UMA vez. É o prazo que fixa o custo diário de cada
+ * consulta: 86.400 dividido por ele é o máximo de vezes que ela roda num dia.
+ *
+ * O que muda sozinho acompanha o coletor (15 min). O que é total de tabela
+ * inteira (transparência) fica meio dia: custa caro e ninguém lê ao minuto.
+ */
+export const VALIDADE = {
+  /** "Lá fora, hoje" e o número da semana, na capa */
+  vitrine: 15 * 60,
+  /** a agenda inteira: capa, /agenda com qualquer filtro e sitemap */
+  agenda: 10 * 60,
+  /** /pauta.json, por janela */
+  pauta: 30 * 60,
+  /** inventário de fontes e relógio, em /blueprints */
+  transparencia: 12 * 3600,
+  correcoes: 3600,
+  glossario: 6 * 3600,
+  /** o total de assuntos que o coletor usa para medir raridade de palavra */
+  totalAssuntos: 24 * 3600,
 } as const;
 
 /* ------------------------------------------------------------- LGPD
