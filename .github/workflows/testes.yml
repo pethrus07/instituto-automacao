@@ -1,0 +1,68 @@
+# TESTES: todo pull request passa pela mesma trava do Publicar, sem publicar.
+#
+# Até 03/12/2026 a única execução automática dos testes era a do fluxo
+# Publicar, que roda DEPOIS do push no main: mudança de código só era medida
+# quando já estava a caminho do ar. Este fluxo roda em pull request e em push
+# de qualquer outro ramo, e nunca toca em produção: não usa segredo nenhum, o
+# banco é o D1 local do simulador.
+#
+# O que confere, na ordem: compila (frontmatter, autor, imagem), tipos, testes
+# de unidade, testes do banco (linhas lidas por consulta e as travas do
+# coletor) e o QA inteiro contra o site local.
+
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Compilar
+        run: npm run compilar
+
+      - name: Tipos
+        run: npm run tipos
+
+      - name: Testes de unidade
+        run: npm test
+
+      - name: Testes do banco (linhas lidas e travas do coletor)
+        run: npm run test:banco
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Banco de teste
+        run: npm run db:zero
+
+      - name: Subir o site e rodar o QA inteiro
+        run: |
+          npx wrangler dev --port 8788 > /tmp/dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/saude)" = "200" ]; then break; fi
+            sleep 1
+          done
+          npm run qa -- 8788
+
+      - name: Registro do servidor local (só em falha)
+        if: failure()
+        run: tail -n 120 /tmp/dev.log || true
