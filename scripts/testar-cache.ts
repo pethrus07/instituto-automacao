@@ -44,6 +44,7 @@ conferir('a pauta com lixo é a de 7', chave('/pauta.json?dias=abc&x=1'), '/paut
 conferir('o editor com pauta tem chave própria', chave('/escrever/editor?pauta=inversor-em-vinte-minutos'), '/escrever/editor?pauta=inversor-em-vinte-minutos&__v=v1');
 conferir('resultado de formulário não se guarda', chave('/?assinado=1'), null);
 conferir('nem com outro parâmetro junto', chave('/apoie?x=1&enviado=1'), null);
+conferir('resultado de busca não se guarda (cada consulta seria uma chave)', chave('/busca?q=robo'), null);
 conferir('outro build, outra chave', chaveDoCache(new URL('https://site.exemplo/'), 'v2'), 'https://site.exemplo/?__v=v2');
 
 /* ------------------------------------------------------------ a guarda de mentira */

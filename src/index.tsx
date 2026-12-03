@@ -29,6 +29,7 @@ import { apoie } from './paginas/apoie';
 import { privacidade } from './paginas/privacidade';
 import { formularios } from './paginas/formularios';
 import { redirects } from './paginas/redirects';
+import { busca } from './paginas/busca';
 import { naoEncontrado } from './paginas/naoEncontrado';
 import { foraDoAr } from './paginas/erro';
 
@@ -110,6 +111,7 @@ app.route('/', escrever);
 app.route('/', apoie);
 app.route('/', privacidade);
 app.route('/', formularios);
+app.route('/', busca);
 app.route('/', redirects);
 app.notFound(naoEncontrado);
 /* Erro que escapa de uma página (o banco fora do ar, quase sempre) vira página

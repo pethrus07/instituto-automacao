@@ -47,8 +47,8 @@ export const CABECALHO_DEGRADADA = 'X-Degradada';
 
 const TIPOS_GUARDADOS = ['text/html', 'application/json', 'application/xml', 'application/rss+xml', 'text/plain'];
 
-/** Resultado de envio de formulário: a página muda com ele e não se guarda. */
-const PARAMETROS_DE_ESTADO = ['assinado', 'enviado', 'erro'];
+/** Resultado de envio de formulário, e de busca (`q`): a página muda com ele e não se guarda. */
+const PARAMETROS_DE_ESTADO = ['assinado', 'enviado', 'erro', 'q'];
 
 /**
  * Os parâmetros que cada página LÊ, com o mesmo critério de validação dela.

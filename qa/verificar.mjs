@@ -182,6 +182,7 @@ const rotas = [
   ['/favicon.svg', 200], ['/feed.xml', 200], ['/feed/noticias.xml', 200], ['/feed/artigos.xml', 200], ['/sitemap.xml', 200], ['/robots.txt', 200],
   ...pecas.map((p) => [`/${p.secao}/${p.slug}`, 200]),
   ['/noticias/nao-existe', 404], ['/relatorios/nao-existe', 404], ['/qualquer-coisa', 404], ['/feed/inventado.xml', 404],
+  ['/busca', 200], ['/busca?q=automacao', 200], ['/busca?q=zzqqxx', 200],
   ['/escrever', 200], ['/escrever/blocos', 200], ['/escrever/editor', 200], ['/escrever/editor?pauta=entrada-analogica-4-20-ma', 200],
   ['/escrever/pauta/configurar-um-inversor-em-vinte-minutos', 200], ['/escrever/pauta/nao-existe', 404], ['/js/escrever.js', 200], ['/js/artigo.js', 200],
 ];
@@ -805,6 +806,16 @@ for (const [caminho, tipo] of [['/fontes/newsreader-latin.woff2', 'font/woff2'],
   checar('A', 'barra final não vira 404 (/noticias/)', r.status === 200, String(r.status));
   const c404 = respostas['/qualquer-coisa'];
   checar('B', 'a 404 pede noindex e devolve à capa', /name="robots" content="noindex/.test(c404.corpo) && /href="\/"/.test(c404.corpo));
+  const json404 = await pegar('/nao-existe.json');
+  checar('B', 'pedido .json que não existe devolve 404 em JSON, não HTML', json404.status === 404 && /application\/json/.test(json404.cab['content-type'] ?? ''), `${json404.status} ${json404.cab['content-type']}`);
+  checar('B', 'a 404 oferece a busca e o que acabou de sair', /<form action="\/busca"/.test(c404.corpo) && /class="linha"/.test(c404.corpo));
+  /* A busca (03/12/2026): sobre o conteúdo compilado, sem banco e sem script. */
+  const achou = respostas['/busca?q=automacao'];
+  const nada = respostas['/busca?q=zzqqxx'];
+  checar('B', 'a busca acha texto publicado, sem acento na consulta', /role="search"/.test(achou.corpo) && /textos? (encontrados?|mais próximos)/.test(achou.corpo) && /class="linha"/.test(achou.corpo));
+  checar('B', 'busca sem resultado diz que não achou e aponta saídas', /Nada encontrado para/.test(nada.corpo) && /href="\/noticias"/.test(nada.corpo));
+  checar('B', 'página de busca não entra no índice nem no cache da borda', /name="robots" content="noindex/.test(achou.corpo) && !/s-maxage/.test(achou.cab['cache-control'] ?? ''));
+  checar('B', 'toda página leva à busca, no alto', ['/', '/agenda', '/qualquer-coisa'].every((r) => /class="dateline__link" href="\/busca"/.test(respostas[r].corpo)));
   const fonte = await pegar('/fontes/plex-mono-latin-400.woff2');
   if (!/immutable/.test(fonte.cab['cache-control'] ?? '')) avisar('_headers dos assets não visto em dev', `cache-control: ${fonte.cab['cache-control'] ?? '(vazio)'} — em produção a borda aplica publico/_headers`);
   else checar('A', 'fontes com cache imutável (publico/_headers)', true);
@@ -870,7 +881,7 @@ titulo('B · Conformidade — autores, artigos, parceiro, ficha, tema na navega�
   checar('B', 'Relatórios e Agenda têm nota dizendo o que são', (capaHtml.match(/class="secao__nota"/g) ?? []).length >= 3 && /conferida no site oficial/.test(capaHtml) && /dado próprio/.test(capaHtml));
   checar('B', 'o botão de tema está na navegação, não no rodapé', /<nav class="navbar"[\s\S]*id="tema"[\s\S]*<\/nav>/.test(capaHtml) && !/<footer[\s\S]*id="tema"/.test(capaHtml));
   checar('B', 'o botão de tema tem texto além do ícone', /class="navbar__tema-texto">Tema</.test(capaHtml));
-  checar('B', 'a linha de data está no alto de toda página', ['/', '/agenda', '/autores', '/apoie'].every((r) => /class="dateline__data">[A-ZÀ-Ý][a-zà-ÿ-]+, \d{1,2} de [a-zà-ÿ]+ de \d{4}</.test(respostas[r].corpo)));
+  checar('B', 'a linha de data está no alto de toda página', ['/', '/agenda', '/autores', '/apoie'].every((r) => /class="dateline__data"><span class="dateline__dia">[A-ZÀ-Ý][a-zà-ÿ-]+, <\/span>\d{1,2} de [a-zà-ÿ]+ de \d{4}</.test(respostas[r].corpo)));
   checar('B', 'o rodapé tem a coluna do Instituto (quem escreve, escreva, apoie) e o colofão', /Quem escreve<\/a>/.test(capaHtml) && /Escreva no Instituto<\/a>/.test(capaHtml) && /href="\/apoie">Apoie<\/a>/.test(capaHtml) && /class="rodape__colofao"/.test(capaHtml));
   checar('B', 'a faixa "Quem escreve" está na capa e termina no convite', /class="autores-faixa"/.test(capaHtml) && /autor-card--convite/.test(capaHtml));
 
