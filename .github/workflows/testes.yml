@@ -37,6 +37,9 @@ jobs:
 
       - run: npm ci
 
+      # A compilação já usa o navegador (imagens), então ele entra antes.
+      - run: npx playwright install --with-deps chromium
+
       - name: Compilar
         run: npm run compilar
 
@@ -48,8 +51,6 @@ jobs:
 
       - name: Testes do banco (linhas lidas e travas do coletor)
         run: npm run test:banco
-
-      - run: npx playwright install --with-deps chromium
 
       - name: Banco de teste
         run: npm run db:zero
