@@ -751,7 +751,10 @@ for (const [rota, r] of todasAsPaginas) {
   const hashes = inline.map((t) => createHash('sha256').update(t).digest('base64'));
   const csp = respostas['/'].cab['content-security-policy'] ?? '';
   checar('B', 'CSP: um script inline só, e o hash dele está na política', inline.length === 1 && hashes.every((h) => csp.includes(`'sha256-${h}'`)), `${inline.length} script(s) inline · ${hashes.join(',')}`);
-  checar('B', 'CSP: nenhum host de terceiro permitido', !/https?:\/\//.test(csp), csp);
+  // Única exceção (Pedro, 18/12/2026): o Web Analytics da própria Cloudflare, sem cookie.
+  const hostsCsp = [...csp.matchAll(/https?:\/\/[^\s;']+/g)].map((m) => m[0]);
+  const PERMITIDOS = ['https://static.cloudflareinsights.com', 'https://cloudflareinsights.com'];
+  checar('B', 'CSP: nenhum host de terceiro além do Web Analytics da Cloudflare', hostsCsp.every((h) => PERMITIDOS.includes(h)), csp);
   checar('B', "CSP: script-src sem 'unsafe-inline'", !/script-src[^;]*unsafe-inline/.test(csp));
 }
 const meta = (h, n) => (h.match(new RegExp(`<meta[^>]+(?:name|property)="${n}"[^>]+content="([^"]*)"`)) ?? h.match(new RegExp(`<meta[^>]+content="([^"]*)"[^>]+(?:name|property)="${n}"`)))?.[1];

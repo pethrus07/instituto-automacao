@@ -44,14 +44,17 @@ const app = novaApp();
 const CSP = [
   "default-src 'self'",
   // 'self': os dois scripts servidos do próprio site — o botão Copiar do código
-  // no artigo (publico/js/artigo.js) e o editor em /escrever. Terceiro, nunca.
-  `script-src 'self' 'sha256-${TEMA_SCRIPT_HASH}'`,
+  // no artigo (publico/js/artigo.js) e o editor em /escrever.
+  // Única exceção (Pedro, 18/12/2026): o Web Analytics da própria Cloudflare, que a
+  // borda injeta sozinha. Sem cookie e sem dado pessoal; sem esta linha o site não
+  // tinha medição nenhuma (a CSP bloqueava o beacon). Nenhum outro terceiro.
+  `script-src 'self' 'sha256-${TEMA_SCRIPT_HASH}' https://static.cloudflareinsights.com`,
   "style-src 'self' 'unsafe-inline'",
   // blob: é a imagem que o autor escolheu no editor de /escrever, guardada no
   // navegador dele — a miniatura e a prévia. Não é terceiro: nunca saiu da máquina.
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://cloudflareinsights.com",
   "form-action 'self'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
