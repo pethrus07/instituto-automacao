@@ -17,7 +17,7 @@ import { novaApp, pagina } from './app';
 export const glossario = novaApp();
 
 glossario.get('/glossario', async (c) => {
-  const termos = await listarGlossario(c.env.DB);
+  const termos = await listarGlossario(c.env);
   const traduz = termos.filter((t) => !t.manter_original);
   const mantem = termos.filter((t) => t.manter_original);
   const site = c.env.SITE_URL;

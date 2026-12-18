@@ -3,7 +3,7 @@
  *
  *   npm run db:migrar                         banco local: aplica as pendentes
  *   npm run db:migrar -- --simular            só lista as pendentes, não muda nada
- *   npm run db:migrar -- --base               marca todas como aplicadas, sem rodar
+ *   npm run db:migrar -- --base               marca as da base (até a 010) como aplicadas, sem rodar
  *   npm run db:migrar -- --env homolog        D1 remoto da homologação
  *   npm run db:migrar -- --env producao       D1 remoto da produção
  *
@@ -18,8 +18,13 @@
  * ⚠️ Banco que já existia antes deste script não tem a tabela, e as migrações
  * antigas não são todas idempotentes. Na primeira vez rode `--base` (marca as
  * que o banco já tem) e só depois `db:migrar` para as novas. O `db:zero` já
- * faz o `--base` sozinho, porque schema + sementes + 007/008/010 equivalem a
- * todas as migrações até a 010.
+ * faz as duas coisas sozinho, porque schema + sementes + 007/008/010 equivalem
+ * a todas as migrações até a 010.
+ *
+ * ⚠️ `--base` marca SÓ até a 010 (`BASE_ATE`). Até 03/12/2026 marcava todos os
+ * arquivos da pasta: num banco antigo, a 011 (o índice que faltava) ficaria
+ * anotada como aplicada sem nunca ter rodado. Migração depois da base só
+ * entra na tabela rodando.
  *
  * ⚠️ Remoto (`--env`) mexe no banco publicado. Rode `--simular` antes, e na
  * produção só com a cópia do banco de domingo em mãos.
@@ -68,6 +73,10 @@ function consultar(sql: string): Record<string, unknown>[] {
   return blocos.flatMap((b) => b.results ?? []);
 }
 
+/** A última migração que schema.sql + sementes + 007/008/010 já contêm. */
+const BASE_ATE = 10;
+const numeroDe = (arquivo: string) => Number(arquivo.slice(0, 3));
+
 const arquivos = readdirSync(pasta)
   .filter((f) => /^\d{3}-.+\.sql$/.test(f))
   .sort();
@@ -85,9 +94,11 @@ if (simular) {
 
 d1(['--command', 'CREATE TABLE IF NOT EXISTS _migracao (nome TEXT PRIMARY KEY, aplicada_em TEXT NOT NULL)']);
 const feitas = new Set(consultar('SELECT nome FROM _migracao').map((r) => String(r.nome)));
-const pendentes = arquivos.filter((f) => !feitas.has(f));
+const todasPendentes = arquivos.filter((f) => !feitas.has(f));
+const pendentes = base ? todasPendentes.filter((f) => numeroDe(f) <= BASE_ATE) : todasPendentes;
+const depoisDaBase = base ? todasPendentes.filter((f) => numeroDe(f) > BASE_ATE) : [];
 
-if (pendentes.length === 0) {
+if (pendentes.length === 0 && depoisDaBase.length === 0) {
   console.log(`${nomeAlvo}: nada pendente (${feitas.size} aplicadas)`);
   process.exit(0);
 }
@@ -108,3 +119,4 @@ for (const f of pendentes) {
   console.log(`${base ? 'marcada ' : 'aplicada'}  ${f}`);
 }
 console.log(`${nomeAlvo}: ${pendentes.length} ${base ? 'marcadas como aplicadas' : 'aplicadas'}`);
+if (depoisDaBase.length) console.log(`  ainda pendentes, rode db:migrar para aplicar: ${depoisDaBase.join(', ')}`);

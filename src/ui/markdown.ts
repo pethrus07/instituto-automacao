@@ -228,6 +228,11 @@ function inline(s: string): string {
     // link interno: só caminho relativo do próprio site
     .replace(/\[([^\]]+)\]\((\/[^\s)]*)\)/g, (_, texto: string, url: string) => guardar(`<a href="${url}">${texto}</a>`))
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    /* `*assim*` também é itálico: é como a redação escreve o veredito e os
+       termos em inglês, e 90 notícias saíam com o asterisco à mostra (medido em
+       03/12/2026). Colado na palavra dos dois lados, para `2 * 3 * 4` e `a*b*c`
+       continuarem sendo conta. */
+    .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?![*\w])/g, '$1<em>$2</em>')
     .replace(/(^|\W)_([^_]+)_(?=\W|$)/g, '$1<em>$2</em>');
 
   // devolve na ordem inversa: um link pode ter guardado código dentro do texto

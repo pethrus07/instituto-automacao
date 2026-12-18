@@ -53,7 +53,8 @@
 .dateline__nota { letter-spacing: var(--tracking-wide); }
 .dateline__link { text-decoration: none; color: var(--ink-faint); letter-spacing: var(--tracking-kicker); text-transform: uppercase; }
 .dateline__link:hover { color: var(--marca); }
-@media (max-width: 40rem) { .dateline__nota { display: none; } }
+.dateline__links { display: flex; gap: var(--space-m); }
+@media (max-width: 40rem) { .dateline__nota, .dateline__dia { display: none; } }
 
 .marca {
   text-align: center;
@@ -108,6 +109,7 @@
   padding-block: var(--space-2xs);
 }
 .navbar a {
+  display: inline-flex; align-items: center; justify-content: center; min-block-size: 2.75rem; min-inline-size: 2.75rem;
   text-decoration: none; color: var(--ink-muted);
   padding-block: var(--space-2xs);
   border-bottom: 3px solid transparent;
@@ -120,23 +122,31 @@
 .navbar__sep { inline-size: 1px; block-size: 1rem; background: var(--rule-strong); }
 .navbar__secundario { color: var(--ink-faint); font-size: var(--step--2); }
 .navbar__secundario:hover { color: var(--marca); }
-.navbar__acao { margin-inline-start: var(--space-m); }
-/* Abaixo de 64 rem o botão vai para a própria linha, decidido pelo layout e
-   não pela largura da fonte: era a fonte web chegando e alargando os itens que
-   empurrava o botão para baixo depois da primeira pintura (CLS 0,20 no tablet). */
-@media (max-width: 63.99rem) {
-  .navbar__acao { flex-basis: 100%; display: flex; justify-content: center; margin-inline-start: 0; }
+/* No celular o cabeçalho ocupava 343 px de uma tela de 740: a navegação
+   quebrava em três linhas e a manchete começava abaixo da dobra (medido em
+   03/12/2026). Agora a marca encolhe e a navegação é uma linha só, que rola de
+   lado; a borda direita esmaece para dizer que há mais. */
+@media (max-width: 40rem) {
+  .marca { padding-block: var(--space-2xs) var(--space-2xs); }
+  .marca__lockup { padding-block: 0.4rem; }
+  .marca__lockup svg { inline-size: 2rem; block-size: 2rem; }
+  .marca__linha { font-size: var(--step--2); margin-block-start: 0; }
+  .navbar__linha {
+    flex-wrap: nowrap; justify-content: flex-start; gap: var(--space-m);
+    overflow-x: auto; scrollbar-width: none; white-space: nowrap;
+    padding: 0 var(--space-xl) 0 2px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+  .navbar__linha::-webkit-scrollbar { display: none; }
+  .navbar__linha > * { flex: none; }
 }
-/* O botão herda `.navbar a` (padding-block e borda de estado ativo). Só a
-   borda sai: zerar o padding também deixava o botão de 1 linha com o texto
-   vazando por cima — defeito que o QA não vê e o screenshot viu. */
-.navbar__acao .botao-acao { border-bottom: 0; margin-block-end: 0; }
 
 /* O botão de tema, na navegação (era no rodapé — "ficou pouco visível").
    Ícone e palavra: ícone sozinho é adivinhação. */
 .navbar__tema {
   display: inline-flex; align-items: center; gap: var(--space-3xs);
-  padding: var(--space-3xs) var(--space-xs);
+  min-block-size: 2.75rem;
+  padding: var(--space-3xs) var(--space-s);
   border: var(--border-hair);
   border-radius: var(--radius-pill);
   background: none;
@@ -164,8 +174,9 @@
   font-size: var(--step--1);
   font-weight: var(--weight-semibold);
   padding: var(--space-2xs) var(--space-s);
-  border-radius: var(--radius-s);
+  border: 0; border-radius: var(--radius-s);
   text-decoration: none;
+  cursor: pointer;
   transition: background-color var(--duration) var(--ease);
 }
 .botao-acao:hover { background: var(--acao-forte); color: var(--acao-texto); }
@@ -349,7 +360,6 @@ a.assinatura__autor:hover { color: var(--marca); }
 .capa-gerada .t circle { fill: var(--capa-traco); stroke: none; }
 .capa-gerada .a { stroke: var(--acao); stroke-width: 2.25; fill: none; }
 .capa-gerada .q { fill: var(--acao); stroke: none; }
-.moldura-capa { aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-s); background: var(--capa-fundo); }
 
 /* -------------------------------------------------------------------------
    O ESPAÇO DO PARCEIRO — entre o cabeçalho e a primeira notícia
@@ -489,6 +499,7 @@ a.parceiro__corpo:hover .parceiro__nome { color: var(--marca); }
   letter-spacing: -0.022em;
   text-wrap: balance;
 }
+@media (max-width: 40rem) { .peca__titulo { font-size: var(--step-4); line-height: 1.08; } }
 .peca__lead {
   font-family: var(--face-obra);
   font-size: var(--step-2);
@@ -663,51 +674,6 @@ a.parceiro__corpo:hover .parceiro__nome { color: var(--marca); }
 }
 .aviso strong { color: var(--ink); }
 
-/* -------------------------------------------------------------------------
-   A FAIXA DO RELÓGIO — a pergunta-assinatura, medida
-   O único bloco escuro da página, com os anéis do radar ao fundo — o mesmo
-   desenho da marca, em escala de faixa. É o que o Instituto tem que ninguém tem.
-   ------------------------------------------------------------------------- */
-.sangra { margin-inline: calc(50% - 50vw); padding-inline: var(--gutter); }
-.faixa-relogio {
-  position: relative;
-  background-color: var(--capa-fundo);
-  background-image:
-    repeating-radial-gradient(circle at 82% 50%,
-      transparent 0, transparent calc(4.5rem - 1px),
-      color-mix(in srgb, var(--capa-texto) 9%, transparent) calc(4.5rem - 1px),
-      color-mix(in srgb, var(--capa-texto) 9%, transparent) 4.5rem);
-  color: var(--capa-texto);
-  margin-block-start: var(--space-3xl);
-  overflow: hidden;
-}
-.faixa-relogio__miolo { display: grid; gap: var(--space-xl); padding-block: var(--space-2xl); align-items: center; position: relative; }
-@media (min-width: 56rem) { .faixa-relogio__miolo { grid-template-columns: 5fr 6fr; gap: var(--space-3xl); } }
-.faixa-relogio__kicker {
-  display: inline-flex; align-items: center; gap: var(--space-2xs);
-  font-family: var(--face-fluxo); font-size: var(--step--2);
-  text-transform: uppercase; letter-spacing: var(--tracking-kicker);
-  color: var(--capa-texto-fraco);
-}
-.faixa-relogio__kicker::before { content: ""; inline-size: 1.75rem; block-size: 2px; background: var(--acao); }
-.faixa-relogio__titulo {
-  font-family: var(--face-obra);
-  font-size: var(--step-3);
-  font-weight: var(--weight-semibold);
-  line-height: 1.1;
-  color: var(--capa-texto);
-  margin-block-start: var(--space-s);
-  text-wrap: balance;
-}
-.faixa-relogio__lead { color: var(--capa-texto-suave); margin-block-start: var(--space-m); max-width: 46ch; line-height: var(--leading-normal); }
-.faixa-relogio__metodo { color: var(--capa-texto-fraco); margin-block-start: var(--space-s); max-width: 46ch; font-size: var(--step--1); line-height: var(--leading-normal); }
-.faixa-relogio__link { display: inline-block; margin-block-start: var(--space-m); color: var(--capa-texto); text-decoration-color: var(--capa-texto-fraco); font-size: var(--step--1); }
-.faixa-relogio__link:hover { color: var(--capa-texto); text-decoration-color: var(--acao); }
-.faixa-relogio__numeros { display: grid; gap: var(--space-l) var(--space-m); grid-template-columns: repeat(2, 1fr); }
-.faixa-relogio .numero { padding-block-start: var(--space-s); border-block-start: 1px solid color-mix(in srgb, var(--capa-texto) 22%, transparent); }
-.faixa-relogio .numero__valor { color: var(--capa-texto); }
-.faixa-relogio .numero__rotulo { color: var(--capa-texto-fraco); }
-
 .numero { display: grid; gap: var(--space-2xs); align-content: start; }
 .numero__valor {
   font-family: var(--face-dado);
@@ -824,7 +790,7 @@ a.parceiro__corpo:hover .parceiro__nome { color: var(--marca); }
 .campo:hover { border-color: var(--marca); }
 .campo::placeholder { color: var(--ink-faint); }
 textarea.campo { resize: vertical; min-block-size: 4.5rem; }
-.campo-rotulo { display: grid; gap: var(--space-3xs); }
+.campo-rotulo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); }
 .campo-rotulo > span { font-size: var(--step--1); font-weight: var(--weight-medium); }
 .campo-rotulo em { font-style: normal; font-weight: var(--weight-regular); }
 .campo-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-s); }
@@ -890,15 +856,19 @@ textarea.campo { resize: vertical; min-block-size: 4.5rem; }
 .regras li strong { display: block; font-family: var(--face-fluxo); color: var(--ink); margin-block-end: var(--space-3xs); }
 
 /* ------------------------------------------------------------ alvo de toque
-   Onde o dedo manda, link de 19 px é sorte. Padding vertical leva rodapé,
-   listas e ações de bloco a ≥ 24 px (WCAG 2.5.8) sem mexer no desktop. */
+   Onde o dedo manda, link de 19 px é sorte. O alvo vai a 44 px: nos links
+   soltos o padding cresce para dentro da margem (o desenho não muda); rodapé,
+   pílulas, botões e campos crescem de verdade. Nada disso mexe no desktop. */
 @media (pointer: coarse) {
-  .rodape__colunas a, .secao__acao a, .secao__nota a, .evento__nome a, .lista li a, .card__pe a, .linha__pe a,
+  .secao__acao a, .secao__nota a, .evento__nome a, .lista li a, .card__pe a, .linha__pe a,
   .assinatura a, .fonte-caixa a, .autor-caixa a, .termo__nota a, .cabeca-secao__lead a, .aviso a, .vazio a,
-  .parceiro__acao, .dateline__link, .perfil__meta a {
-    display: inline-block; padding-block: 0.375rem; margin-block: -0.375rem;
+  .parceiro__acao, .la-fora__lista a, .perfil__meta a {
+    display: inline-block; padding: 0.85rem 0.4rem; margin: -0.85rem -0.4rem;
   }
-  .rodape__colunas a { margin-block: 0; }
+  .dateline a { padding: 0.9rem 0.7rem; margin: -0.9rem -0.7rem; }
+  .rodape__colunas a, .rodape__marca { padding-block: 0.85rem; }
+  .rodape__colunas > div { gap: 0; }
+  .pilula, .botao-acao, .botao-secundario, .campo { min-block-size: 2.75rem; }
 }
 
 /* ------------------------------------------------------------ o tour em vídeo */

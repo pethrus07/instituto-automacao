@@ -77,6 +77,8 @@ export const Documento = (p: Props) => {
     ? { ...p.imagemOg, url: absoluta(base, p.imagemOg.url) }
     : { url: absoluta(base, '/og/padrao.png'), largura: 1200, altura: 630, alt: `${NOME_SITE} — o que o setor de automação publica lá fora, lido daqui` };
   const lds = p.ld ? (Array.isArray(p.ld) ? p.ld : [p.ld]) : [];
+  const hoje = dataHoje();
+  const virgula = hoje.indexOf(', ') + 2;
 
   return (
     <html lang="pt-BR">
@@ -148,11 +150,20 @@ export const Documento = (p: Props) => {
         */}
         <header class="cabecalho">
           <div class="wrap dateline">
-            <span class="dateline__data">{dataHoje()}</span>
+            <span class="dateline__data">
+              {/* no celular o dia da semana sai: a data, Buscar e RSS cabem numa linha só */}
+              <span class="dateline__dia">{hoje.slice(0, virgula)}</span>
+              {hoje.slice(virgula)}
+            </span>
             <span class="dateline__nota">Lido na fonte, publicado com crédito e link.</span>
-            <a class="dateline__link" href="/feed.xml">
-              RSS
-            </a>
+            <span class="dateline__links">
+              <a class="dateline__link" href="/busca">
+                Buscar
+              </a>
+              <a class="dateline__link" href="/feed.xml">
+                RSS
+              </a>
+            </span>
           </div>
           <div class="wrap marca">
             <a href="/" class="marca__lockup" aria-label={`${NOME_SITE} — capa`}>
@@ -236,6 +247,7 @@ export const Documento = (p: Props) => {
                 <a href="/blueprints">Blueprints e fontes</a>
                 <a href="/glossario">Glossário</a>
                 <a href="/blueprints#dataset">Dataset</a>
+                <a href="/busca">Busca</a>
                 <a href="/feed.xml">RSS</a>
               </div>
             </nav>

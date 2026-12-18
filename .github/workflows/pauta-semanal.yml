@@ -10,8 +10,8 @@
 # pergunta chega na véspera, com a semana quase inteira colhida.
 #
 # O que isto NÃO faz: escrever notícia. A ordem da lista é contagem (fórmula
-# publicada em scripts/pauta.ts); o texto é escrito e lido por gente depois.
-# Sem modelo de linguagem em lugar nenhum.
+# publicada em scripts/pauta.ts), sem modelo de linguagem neste fluxo. Quem
+# escreve a notícia, desde 14/10/2026, é a redação automática (docs/REDACAO.md).
 
 name: Pauta da Semana
 

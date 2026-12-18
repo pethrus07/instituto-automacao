@@ -50,17 +50,31 @@ jobs:
             exit 1
           fi
 
-          HORAS=$(echo "$SAUDE" | python3 -c "import json,sys; c=json.load(sys.stdin).get('coleta') or {}; print(c.get('horas') if c.get('horas') is not None else -1)")
-          if [ "$HORAS" -lt 0 ]; then
-            echo "::error::O banco não tem coleta nenhuma registrada."
+          # Quanto o site já leu do D1 hoje, contra o teto dele (incidente de 26/11/2026).
+          # Aviso aos 80%: no teto o coletor para sozinho e as páginas servem o que têm guardado.
+          LEITURA=$(echo "$SAUDE" | python3 -c "import json,sys; l=json.load(sys.stdin).get('leitura') or {}; t=l.get('teto') or 0; print(int(100*(l.get('linhas') or 0)/t) if t else -1)")
+          if [ "$LEITURA" -ge 80 ]; then
+            echo "::error::O site já leu ${LEITURA}% do teto de linhas do D1 de hoje. Veja 'leitura' no /saude e docs/OTIMIZAR-D1.md."
             exit 1
           fi
-          if [ "$HORAS" -gt "$TETO_HORAS" ]; then
-            echo "::error::Última coleta há ${HORAS}h (teto: ${TETO_HORAS}h). O cron parou, ou as fontes pararam de responder."
-            exit 1
-          fi
+          [ "$LEITURA" -ge 0 ] && echo "✓ leitura do D1 hoje em ${LEITURA}% do teto"
 
-          echo "✓ coleta há ${HORAS}h — dentro do teto de ${TETO_HORAS}h"
+          HORAS=$(echo "$SAUDE" | python3 -c "import json,sys; c=json.load(sys.stdin).get('coleta') or {}; print(c.get('horas') if c.get('horas') is not None else -1)")
+          COLETOR=$(echo "$SAUDE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('coletor') or 'ligado')")
+          if [ "$COLETOR" = "desligado" ]; then
+            # Desligado de propósito pela chave do wrangler.toml: não é o cron que parou calado.
+            echo "::warning::O coletor está DESLIGADO pela chave COLETOR do wrangler.toml (última coleta há ${HORAS}h). Para religar: COLETOR = \"ligado\" em [env.producao.vars] e deploy."
+          else
+            if [ "$HORAS" -lt 0 ]; then
+              echo "::error::O banco não tem coleta nenhuma registrada."
+              exit 1
+            fi
+            if [ "$HORAS" -gt "$TETO_HORAS" ]; then
+              echo "::error::Última coleta há ${HORAS}h (teto: ${TETO_HORAS}h). O cron parou, ou as fontes pararam de responder."
+              exit 1
+            fi
+            echo "✓ coleta há ${HORAS}h — dentro do teto de ${TETO_HORAS}h"
+          fi
 
           # 14/10/2026: a notícia sai sozinha (redação automática no notebook do
           # Pedro, scripts/redacao-local.ps1). Se ela parar — notebook desligado

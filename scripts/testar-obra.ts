@@ -103,6 +103,13 @@ deveErrar('código sem fechar', '```js\nx', 'sem a linha');
 
   const a = renderizarObra(':::arvore raiz\npasta/\n  arquivo.txt  // o principal *\n:::');
   conferir('árvore aninha e destaca', /<ul><li>.*pasta\/.*<ul><li>.*arquivo\.txt/.test(a) && a.includes('b-arvore__item--destaque'), a);
+
+  // o itálico de um asterisco: é como a redação escreve o veredito e os termos em inglês
+  const i = renderizarObra('*Sem efeito* — a célula de *machine tending*, **sem** mudança (*power whip*).');
+  conferir('*assim* vira itálico, no começo, no meio e entre parênteses', i.includes('<em>Sem efeito</em> —') && i.includes('<em>machine tending</em>,') && i.includes('(<em>power whip</em>)') && !i.includes('*'), i);
+  conferir('  e o negrito continua negrito', i.includes('<strong>sem</strong>'), i);
+  const conta = renderizarObra('O ganho é 2 * 3 * 4, ou a*b*c, e `x * y * z` no código.');
+  conferir('asterisco de conta não vira itálico', !conta.includes('<em>') && conta.includes('2 * 3 * 4') && conta.includes('a*b*c'), conta);
 }
 
 console.log(`${falhas ? '✗' : '✓'} obra: ${total - falhas}/${total} conferências`);

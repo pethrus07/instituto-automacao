@@ -34,7 +34,7 @@ agenda.get('/agenda', async (c) => {
   if (q.f === 'presencial' || q.f === 'online' || q.f === 'hibrido') filtro.formato = q.f;
   if (q.o === 'br' || q.o === 'fora') filtro.onde = q.o;
 
-  const [eventos, contagem] = await Promise.all([listarAgenda(c.env.DB, filtro), contarAgenda(c.env.DB)]);
+  const [eventos, contagem] = await Promise.all([listarAgenda(c.env, filtro), contarAgenda(c.env)]);
 
   const base = new URLSearchParams();
   if (filtro.tema) base.set('t', filtro.tema);

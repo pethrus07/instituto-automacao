@@ -51,7 +51,8 @@ A local database that already has data: use `npm run db:migrar` instead of recre
 ## Tests
 
 ```bash
-npm test              # the 7 unit suites; they never touch production
+npm test              # the 9 unit suites; they never touch production
+npm run test:banco    # rows read per query and collector guards, on a test D1
 npm run tipos         # tsc --noEmit
 npm run qa            # measurement QA against the running local site (exits 1 on failure)
 npm run revisao       # Playwright: CLS, axe, tap targets, links, screenshots

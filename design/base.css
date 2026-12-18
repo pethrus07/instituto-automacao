@@ -259,7 +259,7 @@ main.wrap { container-type: inline-size; }
    Quem imprime uma peça quer a peça: sem navegação, sem rodapé, sem
    formulário, com a URL da fonte escrita porque link não se clica no papel. */
 @media print {
-  .navbar, .rodape, .lista, form, .botao-acao, #tema, .faixa-relogio, .filtro, .u-visually-hidden,
+  .navbar, .rodape, .lista, form, .botao-acao, #tema, .filtro, .u-visually-hidden,
   .dateline, .parceiro, .autores-faixa, .autor-card--convite { display: none !important; }
   body { background: white; color: black; font-size: 11pt; line-height: 1.45; }
   .wrap { width: auto; max-width: none; }

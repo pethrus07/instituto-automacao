@@ -34,10 +34,14 @@ import { Documento } from '../ui/Documento';
 import { Secao, Vazio, EventoNaAgenda, PecaDestaque, PecaCard, PecaLinha, Lista, FaixaParceiro, QuemEscreve, Numero } from '../ui/pecas';
 import { ldJson, organizacaoLd, siteLd } from '../ui/jsonld';
 import { CACHE } from '../config';
-import { laFora, listarAgenda, naoChegaram } from '../db';
+import { listarAgenda, vitrine, type Evento, type Vitrine } from '../db';
 import { destaque, recentes, ultimoGiro, porSecao, artigoDaCapa, autores, pecasDoAutor, todas } from '../conteudo';
 import { parceiroDaCapa } from '../parceiros';
 import { novaApp, pagina } from './app';
+import { semCair } from './erro';
+
+/** A capa sem o banco: sem manchete de fora e sem número. Ela continua sendo a capa. */
+const VITRINE_VAZIA: Vitrine = { fora: { horas: 72, itens: [] }, relogio: { assuntos: 0, semMencao: 0 } };
 
 export const capa = novaApp();
 
@@ -51,9 +55,15 @@ capa.get('/', async (c) => {
   // os outros artigos: o fixo já tem o próprio espaço e não se repete na grade
   const outrosArtigos = porSecao('artigos').filter((p) => p !== artigoFixo);
   const quemEscreve = autores().filter((a) => pecasDoAutor(a).length > 0);
-  const eventos = await listarAgenda(c.env.DB, {}, 3);
-  // o que muda sozinho, todo dia: o que o coletor trouxe e o relógio da semana
-  const [foraBruto, relogio] = await Promise.all([laFora(c.env.DB, 10), naoChegaram(c.env.DB)]);
+  /* O que vem do banco: a agenda e o que muda sozinho todo dia (o que o
+     coletor trouxe e o número da semana). Cada um é uma linha lida do
+     instantâneo. Se o banco falha, a capa NÃO cai: sai sem esses blocos
+     (`null` = a agenda não respondeu, e o bloco diz isso em vez de dizer que
+     está vazia). Tudo o mais nesta página vem do conteúdo compilado. */
+  const [eventos, { fora: foraBruto, relogio }] = await Promise.all([
+    semCair<Evento[] | null>(c, 'a agenda', () => listarAgenda(c.env, {}, 3), null),
+    semCair(c, 'a vitrine', () => vitrine(c.env), VITRINE_VAZIA),
+  ]);
   /* O que já virou notícia aqui não é mais "sem leitura nossa" (14/10/2026:
      a redação automática publica do mesmo feed que esta faixa lista). */
   const lidas = new Set(todas().map((p) => p.fonte?.url.replace(/\/$/, '')).filter(Boolean));
@@ -160,7 +170,12 @@ capa.get('/', async (c) => {
               acao={{ texto: 'calendário completo', href: '/agenda' }}
               nota="Feiras, congressos e encontros de automação, cada data conferida no site oficial do evento."
             />
-            {eventos.length > 0 ? (
+            {eventos === null ? (
+              <Vazio titulo="A agenda não carregou agora.">
+                O calendário vem do nosso banco de dados, que não respondeu. Tente o{' '}
+                <a href="/agenda">calendário completo</a> em alguns minutos.
+              </Vazio>
+            ) : eventos.length > 0 ? (
               eventos.map((e) => <EventoNaAgenda evento={e} />)
             ) : (
               <Vazio titulo="A agenda está sendo montada.">

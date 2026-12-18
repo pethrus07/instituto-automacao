@@ -13,7 +13,8 @@
  */
 import type { Env } from './config';
 import { TEMA_SCRIPT_HASH, VERSAO } from './conteudo.gerado';
-import { coletar } from './coletor';
+import { coletar, coletorLigado } from './coletor';
+import { cacheDaBorda, CABECALHO_DEGRADADA } from './cache';
 import { novaApp } from './paginas/app';
 import { estatico } from './paginas/estatico';
 import { capa } from './paginas/capa';
@@ -28,7 +29,9 @@ import { apoie } from './paginas/apoie';
 import { privacidade } from './paginas/privacidade';
 import { formularios } from './paginas/formularios';
 import { redirects } from './paginas/redirects';
+import { busca } from './paginas/busca';
 import { naoEncontrado } from './paginas/naoEncontrado';
+import { foraDoAr } from './paginas/erro';
 
 const app = novaApp();
 
@@ -63,61 +66,37 @@ app.use('*', async (c, next) => {
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   h.set('X-Frame-Options', 'DENY');
   h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  // só onde o site é https de verdade; sem includeSubDomains, porque o domínio tem outros donos de subdomínio possíveis
+  if (c.env.SITE_URL.startsWith('https://')) h.set('Strict-Transport-Security', 'max-age=15552000');
   if ((h.get('Content-Type') ?? '').includes('text/html')) h.set('Content-Security-Policy', CSP);
+  // página que saiu sem um bloco do banco não fica guardada em lugar nenhum
+  if (h.has(CABECALHO_DEGRADADA)) h.set('Cache-Control', 'no-store');
   // homologação: nada indexa, em nenhuma resposta
   if (c.env.HOMOLOG === '1') h.set('X-Robots-Tag', 'noindex, nofollow');
 });
 
 /* ------------------------------------------------------------ um endereço só
  * www.institutoautomacao.com.br responde (está nas rotas), mas o endereço do
- * site é um: sem www. 301 para lá, com o caminho — link que alguém guardou
- * com www continua valendo, e a busca não vê duas cópias do site. */
+ * site é um: sem www e com https. 301 para lá, com o caminho — link que alguém
+ * guardou com www continua valendo, e a busca não vê duas cópias do site.
+ * O http respondia 200 sem ir para https (medido em 29/11/2026); só vale onde
+ * o site é https, para o servidor local continuar em http. */
 app.use('*', async (c, next) => {
   const u = new URL(c.req.url);
-  if (u.hostname.startsWith('www.')) {
-    u.hostname = u.hostname.slice(4);
+  const paraHttps = u.protocol === 'http:' && c.env.SITE_URL.startsWith('https://');
+  if (u.hostname.startsWith('www.') || paraHttps) {
+    if (u.hostname.startsWith('www.')) u.hostname = u.hostname.slice(4);
+    if (paraHttps) u.protocol = 'https:';
     return c.redirect(u.toString(), 301);
   }
   await next();
 });
 
 /* ------------------------------------------------------------ o cache da borda
- * As páginas já diziam `s-maxage` (5 min para listagem, 1 h para peça), mas
- * resposta de Worker não é guardada pela Cloudflare sozinha — toda visita
- * ia ao D1, do outro lado do continente (enam). Com "Lá fora, hoje" a capa
- * passou a fazer três consultas e respondeu em 1,9 s (11/10/2026). Agora a
- * página pronta fica guardada pelo prazo que ela mesma declara.
- *
- * Só GET sem parâmetro (?assinado=1, filtros da agenda e o editor ficam de
- * fora), só HTML 200, e a chave leva a VERSAO do build: cada publicação
- * começa com cache limpo. */
-app.use('*', async (c, next) => {
-  const u = new URL(c.req.url);
-  // só na borda de verdade (https): no servidor local o simulador derrubava o
-  // processo no Linux do GitHub com as gravações de cache (11/10/2026)
-  if (c.req.method !== 'GET' || u.search || typeof caches === 'undefined' || !c.env.SITE_URL.startsWith('https://')) return next();
-  const chave = new Request(`${u.origin}${u.pathname}?__v=${VERSAO}`);
-  const guardada = await caches.default.match(chave);
-  if (guardada) {
-    c.res = new Response(guardada.body, guardada); // cópia: os cabeçalhos da guardada são imutáveis
-    /* A borda devolve a resposta guardada com o "Browser Cache TTL" da zona
-       (4 h por padrão) no lugar do nosso max-age=0 — o navegador guardaria a
-       capa por 4 horas e o "Lá fora, hoje" envelheceria na mão do leitor
-       (pego pelo QA em 11/10/2026). Volta o cabeçalho que a página declarou. */
-    const declarado = guardada.headers.get('X-Cache-Declarado');
-    if (declarado) c.res.headers.set('Cache-Control', declarado);
-    c.res.headers.delete('X-Cache-Declarado');
-    c.res.headers.set('X-Cache', 'HIT');
-    return c.res;
-  }
-  await next();
-  const r = c.res;
-  if (r.status === 200 && /s-maxage=\d+/.test(r.headers.get('Cache-Control') ?? '') && (r.headers.get('Content-Type') ?? '').includes('text/html')) {
-    const copia = new Response(r.clone().body, r);
-    copia.headers.set('X-Cache-Declarado', r.headers.get('Cache-Control')!);
-    c.executionCtx.waitUntil(caches.default.put(chave, copia));
-  }
-});
+ * A página pronta fica guardada pelo prazo que ela declara (5 min a listagem,
+ * 1 h a peça), segue servindo enquanto é refeita e cobre falha do banco. A
+ * regra inteira está em src/cache.ts. */
+app.use('*', cacheDaBorda(VERSAO, (pedido, env, ctx) => app.fetch(pedido, env, ctx)));
 
 /* ------------------------------------------------------------ as páginas */
 app.route('/', estatico);
@@ -132,8 +111,13 @@ app.route('/', escrever);
 app.route('/', apoie);
 app.route('/', privacidade);
 app.route('/', formularios);
+app.route('/', busca);
 app.route('/', redirects);
 app.notFound(naoEncontrado);
+/* Erro que escapa de uma página (o banco fora do ar, quase sempre) vira página
+   própria com 503, não "Internal Server Error" em texto puro. O cache da borda
+   troca por uma cópia guardada quando tem uma. */
+app.onError(foraDoAr);
 
 export default {
   fetch: app.fetch,
@@ -144,8 +128,16 @@ export default {
    * ⚠️ TODO trabalho assíncrono passa por ctx.waitUntil. Promessa não
    * esperada é CANCELADA quando a resposta sai — e o miniflare local deixa
    * terminar, então esse defeito só aparece em produção.
+   *
+   * A chave `COLETOR = "desligado"` (wrangler.toml) faz o cron voltar daqui,
+   * sem banco e sem rede. Existe porque todo deploy regrava o gatilho do
+   * cron: sem a chave, publicar uma notícia religava a coleta.
    */
   async scheduled(_evento: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (!coletorLigado(env)) {
+      console.log('[coletor] desligado pela chave COLETOR do wrangler.toml; nada foi lido');
+      return;
+    }
     ctx.waitUntil(
       (async () => {
         try {
@@ -153,8 +145,10 @@ export default {
           console.log(
             `[coletor] ${r.fontes} fontes · ${r.novos} novos · ${r.repetidos} repetidos · ` +
               `${r.ignorados} ignorados · ${r.adiados} adiados · ` +
-              `${r.recusados} recusados pelo robots · ${r.erros.length} erros · ${r.ms}ms`,
+              `${r.recusados} recusados pelo robots · ${r.erros.length} erros · ` +
+              `${r.leitura.lidas} linhas lidas em ${r.leitura.consultas} consultas · ${r.ms}ms`,
           );
+          if (r.parou) console.warn(`[coletor] parou: ${r.parou}`);
           for (const e of r.erros) console.warn(`[coletor] ${e.fonte}: ${e.erro}`);
         } catch (e) {
           console.error('[coletor] falhou inteiro:', e);
